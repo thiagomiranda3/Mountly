@@ -69,6 +69,9 @@
       let failures = Mutex<[String]>([])
       let bridge = try Bridge(storage, journalRoot: root.appending(path: "journal")) { event in
         audit?.observe(event)
+        if event.needsFinderRefresh {
+          failures.withLock { $0.append(event.path + " stale size after upload") }
+        }
         if let observe {
           observe(event)
           return
@@ -87,8 +90,8 @@
       if let audit {
         bridge.testObserver.withLock {
           $0 = Bridge.TestObserver(
-            response: { path, method, status, _, _ in
-              audit.response(path, method, status)
+            response: { path, method, status, flags, _ in
+              audit.response(path, method, status, flags: flags)
             },
             upload: { path, size in
               audit.upload(path, size: size)
@@ -142,7 +145,7 @@
       #expect(warnings.isEmpty, "Unexpected save warnings from \(p.kind.rawValue): \(warnings)")
     }
 
-    func transfer(_ source: URL, to folder: URL) async throws {
+    func transfer(_ source: URL, to folder: URL, usingFinder: Bool = true) async throws {
       let requested = [
         source.appending(path: "vazio.txt", directoryHint: .notDirectory),
         source.appending(path: "Amostra + #1.bin", directoryHint: .notDirectory),
@@ -150,7 +153,7 @@
       ]
       let selected = try await transferURLs(requested)
       try #require(selected.map(\.path) == requested.map(\.path))
-      if await FinderCommands.enabled {
+      if await FinderCommands.enabled, usingFinder {
         try await FinderCommands.copy(selected, to: folder, under: root)
       } else {
         for file in selected {
@@ -192,7 +195,8 @@
         // pyftpdlib emits UTC. The SFTP fixture follows the test Mac.
         if kind.usesFTP { from.listingTimeZone = "UTC" }
         let expected = kind.usesUnixListing ? minute : nil
-        let to = try profile(next, hidden: true, writable: true)
+        var to = try profile(next, hidden: true, writable: true)
+        if next.usesFTP { to.listingTimeZone = "UTC" }
         try #require(to.canWrite)
         try await mounted(from) { source, _ in
           let remote = source.appending(path: "Remote", directoryHint: .isDirectory)
@@ -210,13 +214,41 @@
           let audit = FinderCopyAudit(expected: sizes)
           defer { audit.check(next) }
           try await Self.mounted(to, root: root, audit: audit) { destination, _ in
-            try await transfer(
-              root.appending(path: "Input", directoryHint: .isDirectory),
-              to: destination.appending(path: "Upload", directoryHint: .isDirectory))
-            print("PASS copied Mac to", next.rawValue)
-            try await transfer(
-              remote, to: destination.appending(path: "Between", directoryHint: .isDirectory))
-            print("PASS copied", kind.rawValue, "to", next.rawValue)
+            for label in ["Upload", "Between"] {
+              let input = root.appending(path: "Input", directoryHint: .isDirectory)
+              let output = destination.appending(path: label, directoryHint: .isDirectory)
+              let back = root.appending(
+                component: "Readback-\(next.rawValue)-\(label)", directoryHint: .isDirectory)
+              try FileManager.default.createDirectory(at: back, withIntermediateDirectories: false)
+              try await transfer(label == "Upload" ? input : remote, to: output)
+              print("PASS copied", label == "Upload" ? "Mac" : kind.rawValue, "to", next.rawValue)
+              // Check before listing the directory or starting another upload.
+              // Either can refresh the size of an otherwise empty reservation.
+              let original = label == "Upload" ? input : download
+              for name in ["Amostra + #1.bin", "vazio.txt"] {
+                var local = stat(), visible = stat()
+                try #require(lstat(original.appending(component: name).path, &local) == 0)
+                try #require(lstat(output.appending(component: name).path, &visible) == 0)
+                if label == "Upload" { #expect(local.st_mtimespec.tv_sec == minute) }
+                print(
+                  "COPY size", next.rawValue, label, local.st_size, "mounted", visible.st_size,
+                  "source date", local.st_mtimespec.tv_sec, "visible", visible.st_mtimespec.tv_sec)
+                #expect(visible.st_size == local.st_size)
+              }
+              // The Finder and FileManager can consult different caches.
+              try await transfer(output, to: back, usingFinder: label == "Between")
+              for name in ["Amostra + #1.bin", "vazio.txt"] {
+                let received = try Data(contentsOf: back.appending(component: name))
+                let expected = try Data(contentsOf: original.appending(component: name))
+                var after = stat()
+                try #require(lstat(output.appending(component: name).path, &after) == 0)
+                print(
+                  "COPY readback", next.rawValue, label, "source", expected.count, "copied",
+                  received.count, "mounted", after.st_size, "equal", received == expected)
+                #expect(received.elementsEqual(expected))
+                #expect(after.st_size == expected.count)
+              }
+            }
           }
         }
       }
@@ -308,6 +340,7 @@
       }
     case "attachments": try await lab.exerciseAttachments()
     case "copy": try await lab.exerciseCopies()
+    case "sequential": try await lab.exerciseSequentialWrites()
     case "return": try await lab.exerciseReturn()
     case "rename": try await lab.exerciseReturn(renaming: true)
     case "continuation":

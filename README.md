@@ -11,7 +11,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **1.0.0-rc.34** · [Conferir a versão ao copiar pelo Finder](docs/STATUS.md#compilação-311), [recuperar um arquivo pelo aviso de envio](docs/STATUS.md#compilação-306), [extrair ZIP](docs/STATUS.md#compilação-304), [resolver conflitos ao substituir](docs/STATUS.md#compilação-303) e [copiar seleções entre volumes](docs/STATUS.md#compilação-300). Veja também [pastas grandes](docs/STATUS.md#compilação-290), [conversão de discos antigos](#converter-um-disco-de-edição-antigo) e [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281).
 
-**Em desenvolvimento** · [Avisos de leitura por arquivo](docs/STATUS.md#compilação-312), [datas das cópias locais](docs/STATUS.md#compilação-315), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316) e [ajuste do fuso por servidor](#fuso-do-servidor).
+**Em desenvolvimento** · [Correção da recópia imediata](docs/STATUS.md#compilação-319), [avisos de leitura por arquivo](docs/STATUS.md#compilação-312), [datas das cópias locais](docs/STATUS.md#compilação-315), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316) e [ajuste do fuso por servidor](#fuso-do-servidor).
 
 **1.0.0-rc.25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 

@@ -25,6 +25,7 @@ struct FinderWrites: Sendable {
   struct Attempt {
     var id: UUID?
     var path = ""
+    var writeRefresh: FinderWriteRefresh?
     var unfinished: HTTP.Body?
     var pending = false
     var verified = false
@@ -369,10 +370,14 @@ struct FinderWrites: Sendable {
       throw error
     }
     if document == nil && package == nil { try journal.confirmed() }
+    var needsFinderRefresh = false
+    if !provisional, let refresh = attempt.writeRefresh {
+      needsFinderRefresh = !(await refresh.run())
+    }
     events(
       UploadEvent(
         id: requestID, path: path, stage: .confirmed, provisional: provisional,
-        confirmedBytes: provisional ? nil : file.count))
+        confirmedBytes: provisional ? nil : file.count, needsFinderRefresh: needsFinderRefresh))
     // An incomplete editor sequence remains recoverable under both names.
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
   }

@@ -923,6 +923,14 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       if saveWarnings[id] != nil, let request, request.path.utf8.elementsEqual(event.path.utf8) {
         resolveWarning(id) { $0.confirmed(path: event.path, started: request.started) }
       }
+      if event.needsFinderRefresh {
+        let message = L(
+          "Envio confirmado. O Finder pode mostrar o tamanho errado. Guarde o original, confira as pendências e reconecte o volume antes de copiar."
+        )
+        fileWarning(
+          id, path: event.path, operation: .visibility, issue: message,
+          history: L("Confira o tamanho no Finder · ") + name, action: .reconnect, notice: message)
+      }
       refreshPending(id)
     case .openingBlocked:
       // Quick Look can request a write lock without ever writing. An

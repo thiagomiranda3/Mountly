@@ -2064,3 +2064,5 @@
 "Para datas sem fuso na listagem. Os arquivos no servidor ficam intactos." = "Applies to dates without a time zone in the listing. Files on the server stay unchanged.";
 "Buscar cidade ou região" = "Search for a city or region";
 "Nenhum fuso encontrado." = "No time zones found.";
+"Envio confirmado. O Finder pode mostrar o tamanho errado. Guarde o original, confira as pendências e reconecte o volume antes de copiar." = "Upload confirmed. Finder may show the wrong size. Keep the original, review pending changes and reconnect the volume before copying.";
+"Confira o tamanho no Finder · " = "Check the size in Finder · ";

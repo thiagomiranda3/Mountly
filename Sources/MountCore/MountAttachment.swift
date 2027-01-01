@@ -34,6 +34,7 @@ extension Mount {
     let shadow: URL?
     var fileSystem = "exfat"
     var volume: MountTable.Volume?
+    var writeRefresh: FinderWriteRefresh?
 
     func confirmImage() async throws -> MountTable.Volume {
       let point = directory.point

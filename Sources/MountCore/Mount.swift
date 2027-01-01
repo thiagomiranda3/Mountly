@@ -187,7 +187,12 @@ package enum Mount {
         else { throw issue }
         volume = recovered
       }
-      bridge.attachment.withLock { $0?.volume = volume }
+      bridge.attachment.withLock {
+        $0?.volume = volume
+        if p.canWrite {
+          $0?.writeRefresh = FinderWriteRefresh(point: point, source: url, volume: volume)
+        }
+      }
       return point
     } catch {
       if attempted {

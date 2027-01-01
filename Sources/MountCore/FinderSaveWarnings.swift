@@ -4,7 +4,7 @@ import Foundation
 /// independently owns all recoverable data. Clearing a notice never
 /// changes an upload, an approval or a file.
 package struct FinderSaveWarnings: Sendable {
-  package enum Operation: Sendable { case save, removalReview, removal, move }
+  package enum Operation: Sendable { case save, removalReview, removal, move, visibility }
 
   package struct Item: Identifiable, Sendable {
     package let operation: Operation
@@ -18,7 +18,7 @@ package struct FinderSaveWarnings: Sendable {
 
   package enum Advice: Sendable {
     case keepOriginal, checkPending, exportCopy
-    case checkVersion, keepBoth, checkTrash, checkHistory, checkMove
+    case checkVersion, keepBoth, checkTrash, checkHistory, checkMove, reconnect
   }
 
   package static let capacity = 32

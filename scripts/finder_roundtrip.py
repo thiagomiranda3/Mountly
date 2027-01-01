@@ -25,7 +25,7 @@ DOCUMENT_TESTS = (
 ROUNDTRIPS = (
     "source-paths", "spellings", "gestures", "archive", "archive-suffix", "attachments",
     "interrupted-copy", "occupied", "actions",
-    "copy", "return", "rename", "race", "companions", "conflict",
+    "copy", "sequential", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -644,6 +644,8 @@ def verify(scope, entries, expected, *, placeholders=False):
             "Extract/__MACOSX/Álbum": 4, "Extract/__MACOSX/Álbum/Imagens 📸": 2,
         }
         check(retained == amounts, f"{scope} archive reservations {retained}")
+    elif placeholders == "sequential":
+        check(retained == {"": 2}, f"{scope} wrong sequential reservations {retained}")
     elif placeholders == "same-folder":
         check(retained == {"": 2}, f"{scope} unexpected duplicate reservations {retained}")
     elif placeholders == "gestures":
@@ -1183,7 +1185,11 @@ def run(base, root, store, env):
         return check_spellings(target, root, env)
     if mode == "gestures":
         return run_gestures(target, root, store, env)
-    if mode == "attachments":
+    if mode == "sequential":
+        streams = {"Amostra + #1.bin": selection("Mac")["Amostra + #1.bin"],
+                   "Outra.bin": bytes(reversed(range(256))) * 8192 + b"second"}
+        put_disk(target, streams)
+    elif mode == "attachments":
         attachments = {"Áudio + 50% #1.bin": bytes(range(256)) * 8192 + b"!", "Vazio.bin": b""}
         put_disk(target / "Input", attachments)
     elif mode == "copy":
@@ -1191,6 +1197,8 @@ def run(base, root, store, env):
         # A known recent whole minute also covers December during a January run.
         copy_time = (int(time.time()) // 86400 - 2) * 86400 + 12 * 3600 + 17 * 60
         (target / "CopyTime.txt").write_text(str(copy_time), encoding="ascii")
+        for name in ("vazio.txt", "Amostra + #1.bin"):
+            os.utime(target / "Input" / name, (copy_time, copy_time), follow_symlinks=False)
         # Known fixture lengths let the Swift test distinguish an initial
         # zero-byte PUT from a completed selection, even on Finder errors.
         sizes = {}
@@ -1210,7 +1218,9 @@ def run(base, root, store, env):
     for kind in DIRECT:
         if focus and kind != focus:
             continue
-        if mode == "copy":
+        if mode == "sequential":
+            seed = {"ready": b"ready"}
+        elif mode == "copy":
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
@@ -1292,14 +1302,25 @@ def run(base, root, store, env):
             continue
         replace = (mode == "occupied" and env.get("MOUNTLY_FINDER_NATIVE") == "1"
                    and kind in ("S3", "WebDAV"))
-        if mode == "copy":
+        if mode == "sequential":
+            expected = {"ready": b"ready", **streams}
+            for name, original in streams.items():
+                try:
+                    check((target / name).read_bytes() == original, f"Original changed for {name}")
+                    check((target / f"{kind}-{name}").read_bytes() == original,
+                          f"{kind} immediate copy changed for {name}")
+                except (RuntimeError, OSError) as exc:
+                    errors.append(str(exc))
+        elif mode == "copy":
             expected = {}
             for folder, origin in (("Remote", kind), ("Upload", "Mac"), ("Between", DIRECT[i-1])):
                 expected.update({folder + "/" + k: v for k, v in selection(origin).items()})
-            try:
-                verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
-            except RuntimeError as exc:
-                errors.append(str(exc))
+            for name, origin in ((f"Download-{kind}", kind), (f"Readback-{kind}-Upload", "Mac"),
+                                 (f"Readback-{kind}-Between", DIRECT[i-1])):
+                try:
+                    verify(name, observed_disk(target / name), selection(origin))
+                except (RuntimeError, OSError) as exc:
+                    errors.append(str(exc))
         elif mode == "archive-suffix":
             expected = {}
             for folder in ("Extract", "Pending"):
@@ -1536,7 +1557,7 @@ def run(base, root, store, env):
                 expected["Stalled/Check.txt"] = b"held"
         try:
             reservations = kind != "S3" and mode in (
-                "archive-suffix", "attachments", "actions", "return", "rename", "race", "copy", "companions",
+                "archive-suffix", "attachments", "actions", "return", "rename", "race", "copy", "sequential", "companions",
             )
             verify(kind, observed_server(root, store, kind), expected,
                    placeholders=mode if mode in ("document", "document-empty") or replace or reservations else None)

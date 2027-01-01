@@ -2064,3 +2064,5 @@
 "Para datas sem fuso na listagem. Os arquivos no servidor ficam intactos." = "Para datas sem fuso na listagem. Os arquivos no servidor ficam intactos.";
 "Buscar cidade ou região" = "Buscar cidade ou região";
 "Nenhum fuso encontrado." = "Nenhum fuso encontrado.";
+"Envio confirmado. O Finder pode mostrar o tamanho errado. Guarde o original, confira as pendências e reconecte o volume antes de copiar." = "Envio confirmado. O Finder pode mostrar o tamanho errado. Guarde o original, confira as pendências e reconecte o volume antes de copiar.";
+"Confira o tamanho no Finder · " = "Confira o tamanho no Finder · ";

@@ -2531,7 +2531,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy attachments metadata return rename actions occupied interrupted-copy editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+for caso in race companions conflict flush move-failure copy sequential attachments metadata return rename actions occupied interrupted-copy editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2553,6 +2553,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `package` | Criar um RTFD real com anexo e salvar com FileWrapper e NSDocument. Confirmar o nome novo nos serviços com renomeação de diretórios. Recusar a troca de um original e as operações de edição do pacote no S3. Remontar e conferir texto e anexos pelo AppKit e pelo servidor. |
 | `package-race` | Introduzir um segundo cliente, interromper a sessão e verificar o destino durante a publicação. Conferir as cópias exportadas, inclusive o anexo vazio, os nomes no servidor e as reservas após a interrupção. |
 | `document-tag-conflict` | Simular um segundo cliente ou a perda do bloqueio entre a publicação do texto e a limpeza dos atributos. Exigir recusa da limpeza, aviso para o documento certo e comparação independente de todos os arquivos no servidor. |
+| `sequential` | [Enviar dois arquivos sobrepostos e copiar na hora](#recópia-imediata-após-o-envio). Conferir o tamanho sem listar a pasta, o corpo enviado em blocos e a recusa de exclusão em todos os casos. |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
 | `rename` | Copiar uma árvore, renomear e mover para outra pasta. Ejetar, montar com outro perfil e conferir a cópia no Mac, inclusive arquivos ocultos do usuário e pacote RTFD. Usar S3 como controle de cópia sem renomear a pasta. |
 | `return` | Copiar a pasta inteira e ejetar. Montar para leitura com um perfil novo, trazer a pasta de volta e verificar arquivos ocultos, aspas, acentos, emoji, o pacote RTFD e os nomes que imitam reservas. Comparar também as reservas que permaneceram no servidor. Em SFTP, testar a criação, renomeação e remoção de nomes com aspas e barras invertidas e conferir seis posições em uma listagem de 5.001 arquivos. |
@@ -2581,6 +2582,24 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 Nos modos `copy` e `interrupted-copy`, o laboratório de depuração tem uma referência independente para os tamanhos. Em `copy`, o Python grava um manifesto dos arquivos que gerou. O Swift compara a última confirmação de cada caminho com o manifesto mesmo se o Finder devolver um erro. A criação provisória só serve para um arquivo esperado de zero bytes. Uma nova gravação em andamento invalida o recibo anterior. Cada arquivo mantém até 12 eventos no teste, incluindo o tamanho declarado no PUT, o código de resposta da ponte e a contagem de bytes confirmada. A conferência do servidor depois da ejeção continua obrigatória.
 
 No caso interrompido, `COPY interrupted` mostra apenas a criação vazia antes do primeiro byte. Depois de uma gravação de 131.073 bytes de um total de 3.145.733, a ponte pode receber um PUT que declara exatamente 131.073 e responde com sucesso. O teste reconhece o prefixo porque conhece a origem. O volume comum não recebe o manifesto e não consulta a área de transferência para inferir o tamanho original.
+
+### Recópia imediata após o envio
+
+O roteiro de lançamento inclui `sequential`. Para repetir com os seis serviços de teste, use um terminal na raiz do projeto.
+
+```sh
+export MOUNTLY_MINIO="$PWD/.build/tools/minio"
+MOUNTLY_FINDER_ROUNDTRIP=sequential .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+MOUNTLY_FINDER_ROUNDTRIP=copy MOUNTLY_FINDER_NATIVE=1 MOUNTLY_FINDER_GUARD=1 .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O primeiro comando dispensa o controle do Finder. O laboratório usa apenas arquivos novos em um volume de teste oculto e confere a identidade pelo descritor. Cria e reabre a reserva vazia, verifica a recusa do DELETE e ativa o [modo sequencial do WebDAVFS](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/webdav_fs.kextproj/webdav_fs.kmodproj/webdav.h#L575-L601). Após o primeiro MiB, abre um segundo arquivo, termina o segundo envio e o copia de volta antes de concluir o primeiro. Cada linha `STREAM` deve mostrar o mesmo tamanho nos três campos, um único envio em blocos e todos os bytes corretos na volta. A verificação externa lê o servidor e os arquivos locais após ejetar. Nos serviços com renomeação, exige exatamente duas reservas internas de tamanho zero.
+
+O segundo comando usa a operação de cópia do Finder sobre dados sintéticos. O caso `copy` acrescenta aos 18 trajetos originais 12 cópias de volta para o Mac. Logo após o envio do Mac, usa FileManager para a volta. Logo após o envio de outro volume, usa o Finder para a volta. Sem `MOUNTLY_FINDER_NATIVE=1`, todas as cópias usam FileManager. Os tamanhos são conferidos antes de listar a pasta ou enviar outra seleção. As pastas vazias, os nomes e todos os conteúdos também são verificados após ejetar. A auditoria de metadados em depuração conta a presença de campos de data e pedidos de alteração de propriedades, sem registrar os valores dos cabeçalhos.
+
+O [código publicado do cliente da Apple](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/mount.tproj/webdav_cache.c#L254-L266) conserva atributos por um intervalo. Uma reserva de tamanho zero pôde sobreviver ao envio sequencial até a próxima consulta. Por isso a ponte solicita [revalidação dos atributos](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/webdav_fs.kextproj/webdav_fs.kmodproj/webdav.h#L566-L573) depois de confirmar os bytes e antes de responder ao envio. A [invalidação abrange a montagem](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/mount.tproj/webdav_cache.c#L325-L339) e pode gerar novas consultas de metadados no uso seguinte. A implementação do sistema instalado pode diferir da publicação da Apple.
+
+Cada montagem com escrita permite uma chamada por vez. Envios concluídos durante uma chamada dividem a próxima. O prazo de cada chamada é 150 ms para quem aguarda a resposta. Se o sistema ficar preso, a ponte libera quem espera, mostra um aviso e evita acumular chamadas até o retorno daquela operação. O prazo não interrompe a chamada do kernel. Um envio confirmado continua confirmado. Não há consulta periódica nem descritor permanente.
 
 ### Datas no Finder e na cópia local
 

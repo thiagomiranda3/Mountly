@@ -73,6 +73,19 @@ enum MountTable {
     return comparable(path)
   }
 
+  static func identity(_ fs: statfs) -> Volume {
+    let source = withUnsafeBytes(of: fs.f_mntfromname) {
+      String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    let kind = withUnsafeBytes(of: fs.f_fstypename) {
+      String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    return Volume(
+      first: fs.f_fsid.val.0, second: fs.f_fsid.val.1, owner: fs.f_owner, kind: kind,
+      source: source, flags: fs.f_flags & UInt32(MNT_RDONLY | MNT_NOEXEC | MNT_NOSUID | MNT_NODEV)
+    )
+  }
+
   static func volume(at point: URL) throws -> Volume? {
     guard let expected = localPath(point) else { throw POSIXError(.EINVAL) }
     var result: Volume?
@@ -82,16 +95,7 @@ enum MountTable {
       }
       guard comparable(found) == expected else { continue }
       guard result == nil else { throw POSIXError(.EBUSY) }
-      let source = withUnsafeBytes(of: fs.f_mntfromname) {
-        String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
-      }
-      let kind = withUnsafeBytes(of: fs.f_fstypename) {
-        String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
-      }
-      result = Volume(
-        first: fs.f_fsid.val.0, second: fs.f_fsid.val.1, owner: fs.f_owner, kind: kind,
-        source: source, flags: fs.f_flags & UInt32(MNT_RDONLY | MNT_NOEXEC | MNT_NOSUID | MNT_NODEV)
-      )
+      result = identity(fs)
     }
     return result
   }

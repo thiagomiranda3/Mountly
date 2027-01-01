@@ -34,6 +34,10 @@ package struct UploadEvent: Sendable {
   // This confirms only the bytes in the completed request.
   package let confirmedBytes: Int64?
 
+  /// The server confirmed this upload but WebDAVFS may still report the
+  /// size of the initial reservation. Do not retry the write on this basis.
+  package let needsFinderRefresh: Bool
+
   /// A complete, sealed journal matched the received bytes and the
   /// file was unchanged at the time of the failure. Never infer this
   /// from a path or from the existence of a receiving journal alone.
@@ -42,7 +46,8 @@ package struct UploadEvent: Sendable {
 
   package init(
     id: UUID, path: String, stage: Stage, provisional: Bool = false,
-    localCopyVerified: Bool = false, confirmedBytes: Int64? = nil, recovery: FinderRecovery? = nil
+    localCopyVerified: Bool = false, confirmedBytes: Int64? = nil, recovery: FinderRecovery? = nil,
+    needsFinderRefresh: Bool = false
   ) {
     self.id = id
     self.path = path
@@ -55,6 +60,11 @@ package struct UploadEvent: Sendable {
       self.recovery = nil
     }
     self.confirmedBytes = confirmedBytes
+    if case .confirmed = stage, !provisional {
+      self.needsFinderRefresh = needsFinderRefresh
+    } else {
+      self.needsFinderRefresh = false
+    }
   }
 }
 
@@ -129,6 +139,17 @@ package final class Bridge: @unchecked Sendable {
       }
     }
     let testObserver = Mutex<TestObserver?>(nil)
+
+    static func carriesFileDate(_ names: Dictionary<String, String>.Keys) -> Bool {
+      names.contains { field in
+        if ["date", "timeout", "if-modified-since", "if-unmodified-since"].contains(field) {
+          return false
+        }
+        return ["modified", "time", "date", "creation", "created"].contains {
+          field.contains($0)
+        }
+      }
+    }
   #endif
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
@@ -257,7 +278,13 @@ package final class Bridge: @unchecked Sendable {
                 "range", "if-range", "if-modified-since", "if-none-match", "if-match",
                 "if-unmodified-since",
               ]
-              let flags = controls.filter { fields[$0] != nil }.joined(separator: "|")
+              var observed = controls.filter { fields[$0] != nil }
+              // Only a presence bit from the synthetic PUT is useful. Do not
+              // hand the observer arbitrary field names or values.
+              if request.method == "PUT", Self.carriesFileDate(fields.keys) {
+                observed.append("file-date")
+              }
+              let flags = observed.joined(separator: "|")
               observe(path, request.method, io.testStatus, flags, io.testSends)
             }
           #endif
@@ -589,6 +616,9 @@ package final class Bridge: @unchecked Sendable {
           #if DEBUG
             testObserver.withLock { $0 }?.upload?(path, body.size)
           #endif
+          if webDAVFS && body.size == nil {
+            upload.writeRefresh = attachment.withLock { $0?.writeRefresh }
+          }
           try await writes.put(
             io, path: path, headers: h, native: webDAVFS, session: readSession,
             conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)

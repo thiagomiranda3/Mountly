@@ -9,6 +9,11 @@
   final class FinderCopyAudit: Sendable {
     struct Item: Sendable {
       let size: Int64
+      var puts = 0
+      var streams = 0
+      var protectedReservations = 0
+      var fileDates = 0
+      var patches = 0
       var receipt: FinderRoundTrip.Receipt?
       var history = [String]()
 
@@ -49,13 +54,22 @@
     func upload(_ path: String, size: Int64?) {
       items.withLock { values in
         guard let i = values.index(forKey: path) else { return }
+        if size == nil { values.values[i].streams += 1 }
         values.values[i].record(size.map { "declared \($0)" } ?? "chunked")
       }
     }
 
-    func response(_ path: String, _ method: String, _ status: Int) {
+    func response(_ path: String, _ method: String, _ status: Int, flags: String = "") {
       items.withLock { values in
         guard let i = values.index(forKey: path) else { return }
+        if method == "DELETE", status == 403 { values.values[i].protectedReservations += 1 }
+        if method == "PUT" {
+          values.values[i].puts += 1
+          if flags.split(separator: "|").contains("file-date") {
+            values.values[i].fileDates += 1
+          }
+        }
+        if method == "PROPPATCH" || method == "PATCH" { values.values[i].patches += 1 }
         values.values[i].record("\(method) \(status)")
       }
     }
@@ -64,6 +78,11 @@
 
     func check(_ kind: Provider) {
       let snapshot = items.withLock { $0 }
+      print(
+        "COPY metadata", kind.rawValue,
+        "PUT", snapshot.values.reduce(0) { $0 + $1.puts },
+        "date fields", snapshot.values.reduce(0) { $0 + $1.fileDates },
+        "property updates", snapshot.values.reduce(0) { $0 + $1.patches })
       if kind == .implicitFTPS, let file = snapshot["Upload/Amostra + #1.bin"] {
         print("COPY full", kind.rawValue, file.size, file.history.joined(separator: ", "))
       }
@@ -77,6 +96,23 @@
           snapshot.values.reduce(Int64(0)) { $0 + $1.size }, "bytes")
       }
     }
+  }
+
+  @Test func finderCopyDateAuditDistinguishesPropertiesFromConditions() throws {
+    let request = [
+      "date": "", "content-length": "", "if-unmodified-since": "", "if-modified-since": "",
+      "timeout": "",
+    ]
+    #expect(!Bridge.carriesFileDate(request.keys))
+    for key in ["last-modified", "x-oc-mtime", "x-creation-date"] {
+      #expect(Bridge.carriesFileDate([key: ""].keys))
+    }
+    let audit = FinderCopyAudit(expected: ["input": 1])
+    audit.response("input", "PUT", 201)
+    audit.response("input", "PUT", 204, flags: "if-match|file-date")
+    audit.response("input", "PROPPATCH", 207)
+    let observed = try #require(audit.item("input"))
+    #expect(observed.puts == 2 && observed.fileDates == 1 && observed.patches == 1)
   }
 
   @Test func finderSelectionRequiresReceiptForTheWholeOriginal() throws {

@@ -10,7 +10,17 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC36 · Em desenvolvimento
 
-A prioridade é que uma nova cópia do arquivo enviado pelo Finder leia o tamanho e o conteúdo confirmados no servidor, inclusive com a proteção de exclusão ligada.
+### Compilação 319
+
+**[M319 · Tamanho na recópia imediata](BUILD.md#recópia-imediata-após-o-envio).** Em volumes de rede graváveis, o Mountly pede ao WebDAVFS que atualize os atributos após um envio sequencial confirmado. A proteção contra exclusões permanece ligada no ensaio. Se o Mac recusar ou demorar, o aviso distingue o envio confirmado de uma possível leitura incorreta do tamanho. Guarde o original, confira as pendências e reconecte antes de copiar. O aviso não reenvia os dados nem descarta uma cópia recuperável.
+
+No controle com a atualização desativada, as 12 cópias de duas gravações sobrepostas em seis serviços voltaram vazias. Com a correção, voltaram todos os 31.457.346 bytes e a conferência independente dos servidores passou. O caso de cópia de seleções também passou nos 30 trajetos com FileManager e nos 30 com participação do Finder, incluindo as 12 cópias imediatas de cada rodada. O teste do menu em português e inglês preservou a recuperação de um envio SFTP interrompido após dispensar o aviso de tamanho.
+
+O cenário com gravações sobrepostas também passou com o Thread Sanitizer e em outra execução com a fila cooperativa restrita. Em uma terceira rodada com o Finder, o FTPS implícito levou 11 segundos a mais para criar uma pasta após as reservas iniciais. A seleção inteira voltou ao Mac, com verificação independente depois de ejetar.
+
+**[M309 · Arraste entre janelas](BUILD.md#atalhos-em-uma-janela-do-finder).** A cópia Mac → S3 → SFTP → Mac passou pelo Finder com duas janelas e 2.097.167 bytes idênticos nas quatro pontas. Cada pasta tinha um arquivo, inclusive ao consultar as duas grafias Unicode. A duplicação visual anterior não se repetiu nessa rodada. Nas duas últimas etapas foi preciso soltar sobre a pasta de destino. Falta repetir com ⌥.
+
+As datas da cópia que sai do Mac ainda podem mudar. O arquivo local tinha uma data de dois dias antes do ensaio. Nenhum dos 60 pedidos PUT observados na rodada com Finder trouxe um cabeçalho de data de arquivo identificado pela auditoria. Não houve pedido de alteração das propriedades. O [código publicado do WebDAVFS](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/webdav_fs.kextproj/webdav_fs.kmodproj/webdav_vnops.c#L3517-L3520) descreve essa limitação. O volume mostra a data informada pelo servidor.
 
 ## RC35 · Publicação suspensa
 

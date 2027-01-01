@@ -358,7 +358,7 @@ for scenario in selection duplicate conflicts same-folder outbound retry move-er
         "$python" scripts/fixtures.py
 done
 echo "Protocols, disk images, Finder and Quick Look"
-for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy \
+for operation in visibility race companions conflict flush move-failure copy sequential metadata return rename actions occupied interrupted-copy \
     archive archive-suffix attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py

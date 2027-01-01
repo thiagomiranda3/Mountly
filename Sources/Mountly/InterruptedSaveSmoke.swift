@@ -62,6 +62,21 @@
       guard prior != nil, model.saveWarnings[id]?.items.first?.id == prior else {
         throw Failure("A preview lock displaced the interrupted upload")
       }
+      // A delayed receipt with an unconfirmed Finder size must preserve
+      // this interrupted write and its independent recovery action.
+      let stale = UploadEvent(
+        id: UUID(), path: name, stage: .confirmed, confirmedBytes: 1, needsFinderRefresh: true)
+      let check = L("Confira o tamanho no Finder · ") + name
+      for _ in 0..<2 { model.changed(id, stale) }
+      guard let warnings = model.saveWarnings[id],
+        warnings.items.map(\.operation) == [.visibility, .save],
+        let visibility = warnings.items.first, visibility.recovery == nil,
+        model.history.filter({ $0.text == check }).count == 1
+      else { throw Failure("A stale Finder size was reported as a failed upload") }
+      model.dismissSaveWarning(id, warning: visibility.id)
+      guard model.saveWarnings[id]?.items.first?.id == prior else {
+        throw Failure("Dismissing a size warning lost the interrupted upload")
+      }
       let entries = try Journal.pending(id)
       print(
         "MENU SFTP upload", result, "pending", entries.count, "warnings",
