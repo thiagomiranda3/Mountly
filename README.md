@@ -4,14 +4,14 @@
 
 Volumes remotos no Finder, controlados por um único ícone na barra de menus. Feito para macOS 27 em Swift 6, SwiftUI e AppKit. Código aberto sob [licença MIT](LICENSE).
 
-> [!WARNING]
-> **RC34 · Confira a cópia antes de apagar o original.** Se você acabou de enviar um arquivo pelo Finder para um volume de rede do Mountly, uma cópia imediata de volta ao Mac pode ficar com **0 bytes**, mesmo após um envio completo. Guarde o original. Confira se há pendências, aguarde a confirmação do envio e, se necessário, ejete e reconecte o volume. Copie para um novo nome e compare o tamanho e o conteúdo. Se já moveu o arquivo, verifique a versão no servidor antes de gravar sobre ela. [Veja o ensaio](docs/STATUS.md#rc35--publicação-suspensa).
+**[Versões para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases)** · [Histórico de versões](CHANGELOG.md) · [Escrita em FTP e FTPS](#escrita-em-ftp-e-ftps)
 
-**[Baixar RC34 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.34)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
+**1.0.0-rc.36** · [Cópia imediata de volta ao Mac](docs/STATUS.md#compilação-319), [pastas com acentos e listagens mais rápidas](docs/STATUS.md#compilação-320), [fuso por servidor](#fuso-do-servidor), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316), [datas das cópias locais](docs/STATUS.md#compilação-315) e [avisos de leitura por arquivo](docs/STATUS.md#compilação-312).
+
+> [!WARNING]
+> **Se usou a RC34**, confira as cópias feitas logo depois de um envio pelo Finder. Elas podem ter ficado com 0 bytes. Guarde os originais e [veja como conferir os arquivos](CHANGELOG.md#ao-atualizar-da-rc34). A correção da RC36 vale para novas cópias.
 
 **1.0.0-rc.34** · [Conferir a versão ao copiar pelo Finder](docs/STATUS.md#compilação-311), [recuperar um arquivo pelo aviso de envio](docs/STATUS.md#compilação-306), [extrair ZIP](docs/STATUS.md#compilação-304), [resolver conflitos ao substituir](docs/STATUS.md#compilação-303) e [copiar seleções entre volumes](docs/STATUS.md#compilação-300). Veja também [pastas grandes](docs/STATUS.md#compilação-290), [conversão de discos antigos](#converter-um-disco-de-edição-antigo) e [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281).
-
-**Em desenvolvimento** · [Correção da recópia imediata](docs/STATUS.md#compilação-319), [avisos de leitura por arquivo](docs/STATUS.md#compilação-312), [datas das cópias locais](docs/STATUS.md#compilação-315), [edição após a Visualização Rápida](docs/STATUS.md#compilação-316) e [ajuste do fuso por servidor](#fuso-do-servidor).
 
 **1.0.0-rc.25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 

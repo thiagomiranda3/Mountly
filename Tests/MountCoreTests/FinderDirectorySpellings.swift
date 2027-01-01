@@ -5,8 +5,62 @@
   @testable import MountCore
 
   extension FinderRoundTrip {
+    private func checkCombinedNames(_ profile: Profile) async throws {
+      let names = ["Nota &\u{301} #1.txt", "Sinal <\u{301} + >\u{301}.txt", "Vizinho.txt"]
+      let allNames = names + (0..<512).map { "Row-\($0)-&\u{301}.txt" }
+      let client = try await NetworkVolume(Storage(Account(profile, secret: "test-only")))
+      defer { client.stop() }
+      let response = try await client.call(
+        "PROPFIND", "Graphemes",
+        [
+          "Depth": "1", "User-Agent": "WebDAVFS/3.0.0",
+        ])
+      try #require(response.status == 207)
+      // URLSession decodes the transfer before exposing it to the caller.
+      // Check a complete multi-buffer body, including every href.
+      try #require(response.data.count > 2 * 65536)
+      let xml = String(decoding: response.data, as: UTF8.self)
+      for spelling in ["Nota &amp;\u{301} #1.txt", "Sinal &lt;\u{301} + &gt;\u{301}.txt"] {
+        let encoded = xml.contains(spelling)
+        #expect(encoded, "Expected escaped display name \(spelling)")
+      }
+      let root = try #require(try Listing.document(response.data).rootElement())
+      let rows = Listing.children(root, "response")
+      try #require(rows.count == allNames.count + 1)
+      let urls = try rows.map { row in
+        let raw = try #require(Listing.value(row, "href").removingPercentEncoding)
+        return Data(raw.utf8)
+      }
+      let rootPath = client.root.path + "/Graphemes/"
+      let expected = [Data(rootPath.utf8)] + allNames.map { Data((rootPath + $0).utf8) }
+      let sameURLs = Set(urls) == Set(expected)
+      try #require(sameURLs)
+      for (i, name) in names.enumerated() {
+        let path = "Graphemes/" + name
+        let reply = try await client.call("GET", path, ["User-Agent": "WebDAVFS/3.0.0"])
+        #expect(reply.status == 200)
+        #expect(reply.data == Data("Row \(i)".utf8))
+      }
+      // Hosted checks exercise the actual DAV response without mounting.
+      // The release run also checks WebDAVFS enumeration and file reads.
+      guard ProcessInfo.processInfo.environment["MOUNTLY_PATH_MOUNT"] == "1" else { return }
+      try await mounted(profile) { point, _ in
+        let folder = point.appending(path: "Graphemes", directoryHint: .isDirectory)
+        let actual = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        try #require(actual.count == allNames.count)
+        let exact = Set(actual.map { Data($0.utf8) }) == Set(allNames.map { Data($0.utf8) })
+        try #require(exact)
+        for (i, name) in names.enumerated() {
+          let item = folder.appending(component: name)
+          #expect(try Data(contentsOf: item) == Data("Row \(i)".utf8))
+        }
+        print("PASS Finder reads XML punctuation with combining marks and its neighbor")
+      }
+    }
+
     func exerciseDirectorySpellings() async throws {
       let p = try profile(.sftp, hidden: true, writable: false)
+      try await checkCombinedNames(p)
       let journal = root.appending(path: "journal")
       try Journal.prepareDirectory(for: p.id, base: journal)
       let owner = FinderReservations(profile: p, root: journal)

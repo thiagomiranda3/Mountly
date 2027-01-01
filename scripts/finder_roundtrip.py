@@ -807,6 +807,14 @@ def check_source_paths(target, root, store, env):
 
 
 def check_spellings(target, root, env):
+    # The punctuation and combining mark form one grapheme. Escaping only
+    # whole Swift Characters would leave malformed DAV XML.
+    names = ["Nota &\u0301 #1.txt", "Sinal <\u0301 + >\u0301.txt", "Vizinho.txt"]
+    # More than 512 children exercise the streamed listing, across buffers.
+    names.extend(f"Row-{i}-&\u0301.txt" for i in range(512))
+    directory = root / "Finder-SFTP" / "Graphemes"
+    originals = {name: f"Row {i}".encode() for i, name in enumerate(names)}
+    put_disk(directory, originals)
     folders = (("Páginas", 5001), (unicodedata.normalize("NFD", "Canções"), 1))
     for name, count in folders:
         directory = root / "Finder-SFTP" / name
@@ -814,6 +822,7 @@ def check_spellings(target, root, env):
         for i in range(count):
             (directory / f"file-{i:04d}").touch()
     run_finder(target, env).check_returncode()
+    verify("combining marks", observed_disk(root / "Finder-SFTP" / "Graphemes"), originals)
     for name, count in folders:
         directory = root / "Finder-SFTP" / name
         names = {path.name for path in directory.iterdir()}

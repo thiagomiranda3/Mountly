@@ -8,7 +8,15 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC36 · Em desenvolvimento
+## RC36 · 1º de janeiro de 2027
+
+### Compilação 320
+
+**[M320 · Nomes com acentos combinantes](BUILD.md#reservas-em-pastas-com-acentos).** Um sinal como `&` seguido de um acento pode formar um único caractere visual. A ponte deixava o sinal sem escape no XML. Uma única entrada impedia abrir a pasta SFTP inteira, inclusive o arquivo vizinho. O Mountly agora codifica cada delimitador e mantém os bytes do caminho solicitado. O ensaio confere 515 endereços em uma resposta de vários blocos e compara todos os nomes na montagem oculta. Também foram verificados identificadores de versão, caminhos de 4.095 bytes e a paginação de uma pasta com 5.001 arquivos.
+
+No ensaio otimizado com blocos de 64 KiB, gerar a listagem de 30 mil itens com horários distintos levou 379,5 ms na raiz antes da correção e 128,3 ms depois. Em quatro níveis de pastas, passou de 650,7 para 98,5 ms. São medianas de seis medições alternadas por versão. A saída para os nomes de controle foi idêntica byte a byte. A mediana dos picos de memória de três processos separados por versão foi de 12,7 e 12,5 MiB, respectivamente. A medição isola a geração da resposta, sem servidor, interface ou montagem.
+
+Passaram 1.046 testes Swift, as conferências de nomes e conteúdo nos seis serviços, as 12 cópias imediatas durante gravações sobrepostas e os 30 trajetos da seleção com o Finder. Veja o [histórico da RC36](../CHANGELOG.md), que inclui as mudanças das compilações 312 a 320.
 
 ### Compilação 319
 

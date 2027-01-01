@@ -89,6 +89,10 @@ MOUNTLY_FINDER_ROUNDTRIP=spellings .build-fixtures/bin/python scripts/fixtures.p
 MOUNTLY_THREAD_SANITIZER=1 MOUNTLY_FINDER_ROUNDTRIP=spellings .build-fixtures/bin/python scripts/fixtures.py
 ```
 
+O caso `spellings` também cria uma pasta SFTP de 515 arquivos. O teste consulta a pasta via PROPFIND, interpreta o XML recebido em blocos e compara cada endereço com os bytes originais. Repita a primeira linha com `MOUNTLY_PATH_MOUNT=1` para montar o volume oculto, comparar a lista completa e ler os dois arquivos com pontuação seguida de acento e um vizinho. A verificação de lançamento já ativa essa opção.
+
+Os [caracteres aceitos pelo XML 1.0](https://www.w3.org/TR/xml/#charsets) restringem o texto das propriedades. Uma propriedade opcional impossível de representar é omitida. A [identidade do recurso continua no endereço](https://www.rfc-editor.org/rfc/rfc4918.html#section-15.2). O teste `swift test --filter davProperties` verifica a grafia, a separação entre URL e nome exibido e o tratamento de identificadores de versão.
+
 O servidor SFTP local apresenta `Páginas` com acento composto e `Canções` com acentos decompostos. O cliente abre cada uma pela grafia equivalente e depois repete com as duas grafias. A consulta anterior alimenta o cache. Cada pasta contém duas reservas vazias. O Mountly só deve ocultar a que corresponde aos bytes exatos do nome fornecido pelo servidor. A outra continua acessível pela busca e pelo comando de mostrar no Finder. As duas precisam continuar no servidor.
 
 A pasta maior traz ainda 5.001 arquivos. O laboratório confere seis posições nos limites de página com o arquivo de controle ocupando a primeira posição. A pasta menor traz um arquivo e dispensa paginação. A segunda consulta e os pedidos por posição não podem fazer novas listagens. Este teste não monta volumes.

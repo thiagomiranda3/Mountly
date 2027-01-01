@@ -350,7 +350,7 @@ fi
 echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Finder spelling, directory search and page boundaries on SFTP"
-MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=spellings "$python" scripts/fixtures.py
+MOUNTLY_MINIO="$minio" MOUNTLY_PATH_MOUNT=1 MOUNTLY_FINDER_ROUNDTRIP=spellings "$python" scripts/fixtures.py
 echo "Finder gesture controls without keyboard, clipboard or visible windows"
 for scenario in selection duplicate conflicts same-folder outbound retry move-errors source-outage source-resume browse; do
     MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=gestures MOUNTLY_FINDER_GUARD=1 \

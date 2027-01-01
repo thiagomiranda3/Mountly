@@ -105,10 +105,11 @@ package struct Failure: LocalizedError, Sendable {
     self.status = status
   }
 }
+private let unreserved = CharacterSet(
+  charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
+
 package func escape(_ value: String) -> String {
-  value.addingPercentEncoding(
-    withAllowedCharacters: CharacterSet(
-      charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")) ?? ""
+  value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
 }
 package enum EditCapacity: Int, Codable, CaseIterable, Sendable {
   case standard = 32
