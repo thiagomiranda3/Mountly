@@ -122,6 +122,48 @@ struct FinderWrites: Sendable {
     try await io.respond(204)
   }
 
+  /// A nested directory in this mount's AppKit scratch folder is a
+  /// multi-file save. Only a new, single-level package may be staged.
+  func makeDirectory(
+    _ path: String, native: Bool, session: UInt64, conditions: HTTPConditions
+  ) async throws {
+    var creation = conditions
+    var saving: FinderPackageSave?
+    if native, let folder = checkpoints.saveFolder(parent(path), session: session),
+      let document = FinderDocumentSave.destination(path)
+    {
+      do {
+        guard storage.profile.kind.usesRename || storage.profile.kind == .dav,
+          let package = FinderPackageSave(path, session: session), !conditions.needsCurrentEntry,
+          let name = document.remoteName
+        else { throw FinderDocumentSave.packageRefused }
+        let sidecar = parent(document).appendingRemote("._" + name)
+        for target in [document, sidecar] {
+          let (resolved, item) = try await storage.resolvedItem(target, fresh: true, session: session)
+          guard item == nil, target.utf8.elementsEqual(resolved.utf8) else {
+            throw FinderDocumentSave.packageRefused
+          }
+          _ = try versions?.reviewed(target, entry: nil, session: session)
+        }
+        try folder.prepare(package)
+        saving = package
+      } catch {
+        checkpoints.protectPackage(document)
+        folder.refusedPackage(at: path)
+        report(error, attempt: .init(path: document))
+        throw error
+      }
+    } else if native {
+      guard !checkpoints.protectsCleanup(parent(path)) else { throw FinderDocumentSave.packageRefused }
+      creation.finderSaveFolder = FinderSaveFolder(path)
+    }
+    try await storage.apply(.mkdir, to: path, conditions: creation, session: session)
+    saving?.created()
+    if native {
+      checkpoints.createdFolder(path, session: session, save: creation.finderSaveFolder)
+    }
+  }
+
   func put(
     _ io: HTTP, path: String, headers h: [String: String], native webDAVFS: Bool,
     session readSession: UInt64, conditions: HTTPConditions, body: HTTP.Body,
@@ -185,7 +227,19 @@ struct FinderWrites: Sendable {
     let document =
       webDAVFS && update?.file.origin == .created
       ? FinderDocumentSave.candidate(path, session: token, folders: checkpoints) : nil
-    let provisional = creating || document != nil
+    var wrapper: FinderSaveFolder?
+    var package: FinderPackageSave?
+    if webDAVFS, path.utf8.contains(UInt8(ascii: "(")),
+      FinderPackageSave.proposedMember(path) != nil, checkpoints.protectsCleanup(path)
+    {
+      guard let active = checkpoints.saveFolder(parent(parent(path)), session: token),
+        let owner = active.package(at: parent(path), session: token), document == nil
+      else { throw FinderDocumentSave.packageRefused }
+      wrapper = active
+      package = owner
+      try owner.begin(path, creating: creating, replacing: update?.file)
+    }
+    let provisional = creating || document != nil || package != nil
     let saveFolder = document == nil ? nil : checkpoints.saveFolder(parent(path), session: token)
     let journal = try Journal(
       profile: storage.profile, path: path, size: body.size,
@@ -249,6 +303,7 @@ struct FinderWrites: Sendable {
       }
       var conditions = conditions
       conditions.finderSaveFolder = saveFolder
+      conditions.packageMember = package
       let entry = try await storage.apply(
         .put(journal.file, prior), to: path, expected: expected, baseline: baseline,
         conditions: placeholder == nil ? conditions : nil, session: token, journal: journal,
@@ -275,13 +330,18 @@ struct FinderWrites: Sendable {
         } else {
           try await locks.closedAfterWrite(lockPath, file: file)
         }
+        if let package, let member = FinderPackageSave.proposedMember(path) {
+          try journal.awaitDocument(member, digest: expected)
+          try package.accepted(.init(path: path, entry: entry, digest: expected, journal: journal))
+          checkpoints.completedSave(wrapper, session: token)
+        }
         versions?.advanced(lockPath, entry: entry, digest: expected, session: token)
       }
     } catch {
       attempt.verified = retainFailure(journal, digest: expected, error: error)
       throw error
     }
-    if document == nil { try journal.confirmed() }
+    if document == nil && package == nil { try journal.confirmed() }
     events(UploadEvent(id: requestID, path: path, stage: .confirmed, provisional: provisional))
     // An incomplete editor sequence remains recoverable under both names.
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
@@ -439,6 +499,16 @@ struct FinderWrites: Sendable {
     let candidate = FinderDocumentSave.recognizes(
       path, to: dest, headers: h, session: readSession, folders: checkpoints)
     let saveFolder = candidate ? checkpoints.saveFolder(parent(path), session: readSession) : nil
+    let package = saveFolder?.package(at: path, session: readSession)
+    let staged = package ?? checkpoints.stagedPackage(at: path)
+    var acknowledged = false
+    defer {
+      if !acknowledged, let staged {
+        checkpoints.protectPackage(staged.target)
+        staged.invalidate()
+      }
+    }
+    if staged != nil && package == nil { throw FinderVersions.documentChanged }
     let transfer: FinderLocks.Move
     do {
       transfer = try await locks.beginMove(
@@ -462,16 +532,25 @@ struct FinderWrites: Sendable {
     conditions.finderFile = transfer.file
     conditions.finderMove = transfer
     let protect = storage.profile.kind == .s3
-    if transfer.save != nil {
+    if transfer.save != nil || package != nil {
       events(UploadEvent(id: requestID, path: dest, stage: .receiving))
     } else if protect {
       events(UploadEvent(id: requestID, path: path, stage: .moving))
     }
     do {
+      if let package {
+        guard package.target.utf8.elementsEqual(dest.utf8), transfer.file == nil,
+          transfer.save == nil, !conditions.needsCurrentEntry
+        else { throw FinderDocumentSave.packageRefused }
+        let publication = try package.seal()
+        try await locks.reserveClosedMembers(publication, movingWith: transfer)
+        _ = try versions?.reviewed(dest, entry: nil, session: readSession)
+        conditions.packagePublication = publication
+      }
       // A reverse MOVE during cleanup can displace the original into a
       // temporary folder. Only a witnessed publication may leave one.
       if checkpoints.protectsCleanup(dest)
-        || (checkpoints.protectsCleanup(path) && (saveFolder == nil || transfer.save == nil))
+        || (checkpoints.protectsCleanup(path) && (saveFolder == nil || (transfer.save == nil && conditions.packagePublication == nil)))
       {
         throw Storage.deleteBlocked
       }
@@ -484,6 +563,7 @@ struct FinderWrites: Sendable {
       checkpoints.forgetFolder(path)
       checkpoints.remove(path)
       try transfer.confirmDocument()
+      try conditions.packagePublication?.confirmed()
       if let landed = transfer.verified, let digest = landed.digest {
         versions?.advanced(dest, entry: landed.entry, digest: digest, session: readSession)
       }
@@ -492,8 +572,8 @@ struct FinderWrites: Sendable {
         // An ordinary verified rename of a candidate is not a replacement.
         try? transfer.file?.document?.take()?.confirmed()
       }
-      if let save = transfer.save {
-        saveFolder?.moved(path, to: dest, pair: save.companion)
+      if transfer.save != nil || package != nil {
+        saveFolder?.moved(path, to: dest, pair: transfer.save?.companion)
         checkpoints.completedSave(saveFolder, session: readSession)
         events(UploadEvent(id: requestID, path: dest, stage: .confirmed))
       } else if protect {
@@ -515,6 +595,8 @@ struct FinderWrites: Sendable {
           UploadEvent(
             id: requestID, path: dest, stage: .failed(error.localizedDescription),
             localCopyVerified: verified))
+      } else if package != nil {
+        events(UploadEvent(id: requestID, path: dest, stage: .failed(error.localizedDescription)))
       } else if protect {
         events(
           UploadEvent(
@@ -523,5 +605,6 @@ struct FinderWrites: Sendable {
       throw error
     }
     try await io.respond(201)
+    acknowledged = true
   }
 }

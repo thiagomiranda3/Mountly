@@ -2347,7 +2347,8 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `document-interrupt` | Interromper antes da publicação, alterar o temporário, bloquear o destino e trocar a sessão. Repetir antes de o bloqueio registrar uma versão e com a condição de não substituir. Simular uma tentativa de mover o original após o desbloqueio e conferir sete edições comuns e quatro vazias pelo diário. Para os dois tamanhos, omitir o identificador do bloqueio na troca e tentar remover o temporário e mover o original após liberar o bloqueio. Em gravações de zero bytes, trocar o original ou o temporário e ocupar o destino antes da troca. Testar leitura sobreposta, arquivo vazio, duas substituições e uma pasta que recebe um arquivo de outro cliente. Conferir também três arquivos de outro cliente na pasta de trabalho antes da publicação e após invalidar a sessão. |
 | `document-tags` | Comparar o salvamento direto, a troca atômica e o editor AppKit com o mesmo arquivo no disco local. Após ejetar, copiar o documento salvo e as duas versões anteriores para o Mac por uma nova conexão. Conferir as etiquetas, o atributo de teste e o recurso de 262.145 bytes, inclusive no servidor. |
 | `continuation` | Reabrir três tamanhos de arquivo com o cabeçalho `If-Range` por data usado pelo macOS. Conferir o intervalo e os bytes devolvidos. Recusar data sem leitura anterior, intervalo fechado, validação vencida, sessão nova e mudança apenas no início do arquivo. Repetir com `MOUNTLY_FINDER_DAV_QUOTED=1` para exercitar ETags entre aspas. |
-| `package` | Criar um RTFD real com anexo no Mac. Conferir cópia, abertura e recusa de quatro gravações por FileWrapper e NSDocument. Tentar deslocar o original para `.sb-…` e excluir um arquivo criado por outro cliente durante a limpeza da pasta. Remontar, reabrir no AppKit e comparar no servidor todos os bytes e os nomes. |
+| `package` | Criar um RTFD real com anexo e salvar com FileWrapper e NSDocument. Confirmar o nome novo nos serviços com renomeação de diretórios. Recusar a troca de um original e as operações de edição do pacote no S3. Remontar e conferir texto e anexos pelo AppKit e pelo servidor. |
+| `package-race` | Introduzir um segundo cliente, interromper a sessão e verificar o destino durante a publicação. Conferir as cópias exportadas, inclusive o anexo vazio, os nomes no servidor e as reservas após a interrupção. |
 | `document-tag-conflict` | Simular um segundo cliente ou a perda do bloqueio entre a publicação do texto e a limpeza dos atributos. Exigir recusa da limpeza, aviso para o documento certo e comparação independente de todos os arquivos no servidor. |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
 | `rename` | Copiar uma árvore, renomear e mover para outra pasta. Ejetar, montar com outro perfil e conferir a cópia no Mac, inclusive arquivos ocultos do usuário e pacote RTFD. Usar S3 como controle de cópia sem renomear a pasta. |
@@ -2370,6 +2371,21 @@ Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra e
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
+
+### Salvar Como em pacotes RTFD
+
+```sh
+for modo in package package-race; do
+  for proteger in 0 1; do
+    MOUNTLY_FINDER_ROUNDTRIP="$modo" MOUNTLY_FINDER_GUARD="$proteger" \
+      MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py || break 2
+  done
+done
+```
+
+O controle local grava um RTFD e reabre o texto e o anexo no AppKit. Em volumes de rede, o teste usa `FileWrapper.write` e `NSDocument.writeSafely`. Depois da ejeção, um perfil novo verifica cada pacote. O Python compara os arquivos diretamente no servidor, inclusive as entradas ocultas. O S3 permanece como controle de recusa porque não há uma operação equivalente para renomear o conjunto de objetos.
+
+Em `package-race`, o cliente reproduz a sequência de gravação e fechamento do WebDAVFS na ponte local. SFTP, WebDAV, FTP e os dois modos FTPS recebem uma gravação sem interferência e nove com falhas. Outro cliente acrescenta um arquivo, altera bytes mantendo o tamanho ou ocupa o destino. Também há anexo aberto, subpasta, troca de sessão antes e depois de renomear, mudança do texto já no destino e inserção de um arquivo durante a verificação final. O teste desafia a limpeza automática dos dois caminhos depois de trocar a sessão novamente. No caso de interrupção após a renomeação nos serviços que usam reservas, exige duas reservas vazias com o mesmo emissor, identificadores distintos e o nome esperado.
 
 ### Reservas depois de renomear uma pasta
 

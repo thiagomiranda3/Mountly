@@ -139,6 +139,7 @@ actor FinderLocks {
   }
 
   private var moving = [String: Move]()
+  private var movingMembers = [ObjectIdentifier: [String]]()
 
   /// A rejected target lock is a save failure too. Hand off the sealed
   /// stage before the native client can retry either name.
@@ -248,6 +249,9 @@ actor FinderLocks {
       refuseCleanup(move.source)
       refuseCleanup(move.target)
     }
+    if let paths = movingMembers.removeValue(forKey: ObjectIdentifier(move)) {
+      for path in paths where moving[path] === move { moving[path] = nil }
+    }
     if let main = move.companion?.document, moving[main] === move { moving[main] = nil }
     if moving[move.source] === move { moving[move.source] = nil }
     if moving[move.target] === move { moving[move.target] = nil }
@@ -323,6 +327,33 @@ actor FinderLocks {
       throw changed
     }
     return nil
+  }
+
+  /// A package cannot move while one of its child descriptors is open
+  /// or after a failed unlock. Requiring the same generation and digest
+  /// also excludes stale receipts from a reused temporary path.
+  func reserveClosedMembers(
+    _ package: FinderPackageSave.Publication, movingWith move: Move,
+    now: ContinuousClock.Instant = .now
+  ) throws {
+    guard moving[package.source] === move, moving[package.target] === move,
+      movingMembers[ObjectIdentifier(move)] == nil else { throw changed }
+    var paths = [String]()
+    for (name, member) in package.members {
+      let path = member.path
+      let destination = package.target.appendingRemote(name)
+      guard items[path] == nil, moving[path] == nil,
+        items[destination] == nil, moving[destination] == nil,
+        let receipt = try previous(path, now: now), !receipt.failed, receipt.closed,
+        receipt.file.origin == .created, receipt.file.session == package.session,
+        receipt.file.path.utf8.elementsEqual(path.utf8), receipt.file.entry == member.entry,
+        receipt.file.digest == member.digest
+      else { throw changed }
+      paths += [path, destination]
+    }
+    // Block a new LOCK from the same Mac until after the last inventory.
+    for path in paths { moving[path] = move }
+    movingMembers[ObjectIdentifier(move)] = paths
   }
 
   /// An unbound PUT can have a valid local journal but no lock to mark

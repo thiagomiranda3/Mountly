@@ -65,6 +65,8 @@ package struct HTTPConditions: Sendable {
   var finderFile: FinderLocks.File?
   var finderMove: FinderLocks.Move?
   var finderSaveFolder: FinderSaveFolder?
+  var packageMember: FinderPackageSave?
+  var packagePublication: FinderPackageSave.Publication?
   private let match: Tags?
   private let excluded: Tags?
   private let unmodifiedSince: Date?

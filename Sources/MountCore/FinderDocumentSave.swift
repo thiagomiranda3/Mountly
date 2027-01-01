@@ -103,7 +103,7 @@ final class FinderDocumentSave: Sendable {
   struct WouldDisplacePackage: Error {}
 
   static var packageRefused: Failure {
-    Failure(L("Este volume não permite salvar o pacote inteiro de uma vez."), 403)
+    Failure(L("Não foi possível salvar o pacote com segurança. Salve uma cópia no Mac antes de fechar o documento."), 403)
   }
 
   /// When replacing a directory, Foundation first tries to move the

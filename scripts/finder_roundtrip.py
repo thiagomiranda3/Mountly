@@ -1,6 +1,7 @@
 """Disposable macOS mounts, with independent server-side checks."""
 from collections import Counter
 from pathlib import Path
+import hashlib
 import re
 import subprocess
 import tempfile
@@ -12,7 +13,7 @@ from vault_fixture import check
 
 DOCUMENT_TESTS = (
     "document", "document-empty", "document-race", "document-interrupt",
-    "document-tags", "document-tag-conflict", "package",
+    "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
     "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
@@ -90,6 +91,55 @@ def observed_server(root, store, kind):
             yield name[len(prefix):], store.get_object(Bucket=BUCKET, Key=name)["Body"].read()
 
 
+PACKAGE_RACES = ("added", "changed", "occupied", "locked", "nested", "wake", "late", "during", "after", "ready")
+
+
+def package_paths(case):
+    folder = f"(A Document Being Saved By Mountly {case})"
+    name = case + ".rtfd"
+    base = name if case in ("late", "during", "after", "ready") else folder + "/" + name
+    return folder, name, base
+
+
+def verify_package_races(kind, target, entries):
+    expected = {"ready": b"ready"}
+    if kind != "S3":
+        for case in PACKAGE_RACES:
+            folder, name, base = package_paths(case)
+            expected[folder + "/"] = b""
+            expected[base + "/TXT.rtf"] = b"peer" if case in ("changed", "late") else b"ours"
+            expected[base + "/Empty.txt"] = b""
+            if case in ("added", "during"):
+                expected[base + "/Peer.txt"] = b"peer"
+            if case == "occupied":
+                expected[name + "/Peer.txt"] = b"peer"
+                expected["._" + name] = b"peer"
+            if case != "ready":
+                for member, content in (("TXT.rtf", b"ours"), ("Empty.txt", b"")):
+                    copy = target / f"Recovered-{kind}-{name}-{member}"
+                    check(copy.read_bytes() == content, f"{kind} incorrect local copy for {case} {member}")
+    rows = list(entries)
+    if kind not in ("WebDAV", "S3"):
+        # A session reset *after* the rename revokes permission to
+        # release the two claims. Neither can belong to another name.
+        token = hashlib.sha256(b"AFTER.RTFD").hexdigest()
+        pattern = rf"Mountly-lock-{token}-([A-F0-9]{{12}})-([A-F0-9-]{{36}})\.lock/"
+        issuers = set()
+        ids = set()
+        for parent in ("", package_paths("after")[0] + "/"):
+            matches = [(key, re.fullmatch(re.escape(parent) + pattern, key)) for key, _ in rows]
+            found = [(key, match.groups()) for key, match in matches if match]
+            check(len(found) == 1, f"{kind} missing or duplicate interrupted claim at {parent}")
+            key, (issuer, number) = found[0]
+            check(str(uuid.UUID(number)).upper() == number, f"{kind} bad claim ID")
+            expected[key] = b""
+            issuers.add(issuer)
+            ids.add(number)
+        check(len(issuers) == 1 and len(ids) == 2, f"{kind} mismatched package claims")
+    verify(kind, rows, expected, placeholders="package-race")
+    print("PASS package conflicts, attachments and exports", kind)
+
+
 def verify_packages(kind, target, entries):
     # Inspect raw storage including hidden siblings. A wrapper or a .sb-
     # replacement can be invisible to the original client's directory cache.
@@ -100,6 +150,14 @@ def verify_packages(kind, target, entries):
     for name in ("Source", "Atomic", "Editor"):
         expected.update({f"{name}.rtfd/{leaf}": data for leaf, data in original.items()})
     rows = list(entries)
+    if kind != "S3":
+        updated = dict(observed_disk(target / "Reference-2.rtfd"))
+        check(set(updated) == {"TXT.rtf", "Nota 2.txt"}, "Missing edited local RTFD reference")
+        for name in ("New", "SaveAs"):
+            expected.update({f"{name}.rtfd/{leaf}": data for leaf, data in updated.items()})
+        attr = dict(rows).get("._SaveAs.rtfd", b"")
+        check(len(attr) == 4096 and attr[84:88] == b"ATTR", f"{kind} missing Save As sidecar")
+        expected["._SaveAs.rtfd"] = attr
     archives = []
     for name, data in rows:
         if name.startswith(".Mountly-save-") and name.endswith("/"):
@@ -367,9 +425,16 @@ def verify(scope, entries, expected, *, placeholders=False):
               f"{scope} unexpected retained copies {saved}, reservations {retained}")
     elif placeholders == "actions":
         check(retained == {"Trabalho": 2}, f"{scope} incorrect duplicate reservations {retained}")
+    elif placeholders == "package-race":
+        reservations = {} if scope == "S3" else {package_paths(case)[2]: 1 for case in PACKAGE_RACES}
+        check(retained == reservations, f"{scope} package conflict reservations {retained}")
     elif placeholders == "package":
-        expected_counts = {} if scope == "S3" else {name + ".rtfd": 2 for name in ("Source", "Atomic", "Editor")}
-        check(retained == expected_counts, f"{scope} package reservations {retained}")
+        if scope == "S3":
+            check(not retained, "unexpected S3 package reservations")
+        else:
+            for name in ("Source", "Atomic", "Editor", "New", "SaveAs"):
+                check(retained.pop(name + ".rtfd", 0) == 2, f"{scope} wrong {name} reservation count")
+            check(not retained, f"{scope} extra package reservations {retained}")
     elif placeholders in ("return", "rename"):
         top = "Archive/Novo nome #1" if placeholders == "rename" else "De volta"
         check(retained == {top: 3, top + "/Dados São José": 1, top + "/Rascunho.rtfd": 2},
@@ -452,7 +517,7 @@ def run(base, root, store, env):
             seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
         elif mode == "rename" and kind != "S3":
             seed = {"ready": b"ready", "Archive/": b""}
-        elif mode in ("return", "rename", "package", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode in ("return", "rename", "package", "package-race", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -577,9 +642,10 @@ def run(base, root, store, env):
                 verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), returned)
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
-        elif mode == "package":
+        elif mode in ("package", "package-race"):
+            inspect = verify_package_races if mode == "package-race" else verify_packages
             try:
-                verify_packages(kind, target, observed_server(root, store, kind))
+                inspect(kind, target, observed_server(root, store, kind))
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
             continue

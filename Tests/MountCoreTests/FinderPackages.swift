@@ -109,6 +109,8 @@
           }
         }
         let warnings = Mutex<[String]>([])
+        let confirmed = Mutex<[String]>([])
+        let successful = kind == .s3 ? [] : ["New", "SaveAs"]
         let saves = ["New", "SaveAs", "Atomic", "Editor"]
         try await mounted(
           p,
@@ -118,6 +120,11 @@
               #expect(message == FinderDocumentSave.packageRefused.localizedDescription)
               #expect(!event.localCopyVerified)
               warnings.withLock { $0.append(event.path) }
+            case .receiving, .progress: break
+            case .confirmed:
+              if !event.provisional {
+                confirmed.withLock { $0.append(event.path) }
+              }
             default:
               Issue.record("Unexpected event \(event.path) \(event.stage)")
             }
@@ -136,13 +143,21 @@
                 } else {
                   try await TestPackageDocument.save(source, to: dest, before: before, after: after)
                 }
-                Issue.record("Unverified package save reported success on \(kind.rawValue) \(op)")
+                try #require(successful.contains(op))
+                try await after.require(dest, revision: 2)
+                print("RTFD SAVED", kind.rawValue, op)
               } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+                #expect(!successful.contains(op))
                 print("RTFD REFUSED", kind.rawValue, op)
               }
             }
           })
-        #expect(warnings.withLock { $0 } == saves.map { $0 + ".rtfd" })
+        let denied = saves.filter { !successful.contains($0) }.map { $0 + ".rtfd" }
+        #expect(warnings.withLock { $0 } == denied)
+        let results = confirmed.withLock { $0 }
+        print("RTFD CONFIRM", kind.rawValue, results)
+        let expected = kind == .s3 ? [] : ["New.rtfd", "SaveAs.rtfd", "._SaveAs.rtfd"]
+        #expect(results == expected)
         try await challengePackageCleanup(p)
         let q = try profile(kind, hidden: true, writable: false)
         try await mounted(q) { point, _ in
@@ -152,8 +167,13 @@
             print("RTFD REOPEN", kind.rawValue, label)
           }
           for label in ["New", "SaveAs"] {
-            #expect(
-              !FileManager.default.fileExists(atPath: point.appending(path: label + ".rtfd").path))
+            let target = point.appending(path: label + ".rtfd", directoryHint: .isDirectory)
+            if successful.contains(label) {
+              try await after.require(target, revision: 2)
+              print("RTFD REOPEN", kind.rawValue, label)
+            } else {
+              #expect(!FileManager.default.fileExists(atPath: target.path))
+            }
           }
         }
         #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))

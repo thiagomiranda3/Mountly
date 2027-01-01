@@ -6,7 +6,9 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC19 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.19)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em desenvolvimento para a RC25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
+**Em desenvolvimento para a RC26** · [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281).
+
+**RC25 em validação** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
 **Segurança dos arquivos** · [Proteção ao mover ou apagar no S3](#mover-ou-apagar-no-s3). [Arraste um arquivo do Finder para revisar a cópia](#arrastar-um-arquivo-para-a-nuvem) no Dropbox, OneDrive ou Google Drive.
 
@@ -69,7 +71,7 @@ Em volumes de rede graváveis, abra um arquivo de texto e use **Salvar** ou **Sa
 
 Se outro computador tiver alterado o documento ou se o editor perder o bloqueio, a troca pode ser recusada. Abra **Ver pendências** e [salve a edição em outro lugar](docs/RECOVERY.md#gravação-interrompida-no-editor) antes de continuar. Em FTP e FTPS mantenha [um único escritor](#escrita-em-ftp-e-ftps). Os ensaios cobrem documentos simples. Aplicativos com formatos próprios podem usar outras sequências de gravação.
 
-**Pacotes com anexos.** Um documento `.rtfd` parece um único arquivo no Finder, mas contém o texto e os anexos em uma pasta. É possível copiar o pacote inteiro. Para editar, trabalhe em uma cópia no Mac. Nos volumes de rede, o Mountly recusa a troca do pacote nas sequências de salvamento reconhecidas. Se o editor ainda estiver aberto, [salve a edição no Mac antes de fechar](docs/RECOVERY.md#pacote-com-anexos).
+**Pacotes com anexos.** Um documento `.rtfd` contém texto e anexos, embora apareça como um arquivo no Finder. É possível copiar o pacote inteiro. A partir da compilação 281, em volumes de rede graváveis de SFTP, FTP, FTPS e WebDAV, também é possível criar um RTFD ou usar **Salvar Como** com um nome livre. O Mountly confere o conteúdo de até 64 arquivos em um único nível e mantém as cópias locais até conferir o destino. A troca de um pacote existente e a gravação direta de pacotes por editores no S3 continuam bloqueadas. Se o editor indicar falha, [salve uma cópia no Mac antes de fechar](docs/RECOVERY.md#pacote-com-anexos).
 
 **Etiquetas e atributos.** Cada editor decide quais atributos manter ao salvar. Quando o Mac substitui o arquivo e pede a remoção dos atributos anteriores, o Mountly tenta guardar a versão anterior com os atributos dela. Se houver um aviso, [confira as duas versões](docs/RECOVERY.md#etiquetas-após-salvar) antes de voltar a editar.
 

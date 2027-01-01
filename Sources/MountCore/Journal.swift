@@ -99,7 +99,8 @@ package struct Journal: Sendable {
     let record = try PendingUpload(folder: folder)
     guard record.state == "uploading", record.sealedUpload == digest,
       !target.isEmpty, try pathParts(target).joined(separator: "/").utf8.elementsEqual(target.utf8),
-      FinderDocumentSave.destination(record.path) == target
+      FinderDocumentSave.destination(record.path)?.utf8.elementsEqual(target.utf8) == true
+        || FinderPackageSave.proposedMember(record.path)?.utf8.elementsEqual(target.utf8) == true
     else { throw FinderVersions.documentChanged }
     try files.requireVerified(file, digest: digest)
     try files.requireOriginal("payload.plist")
@@ -195,7 +196,8 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     let name = String(decoding: state.utf8.dropFirst(Self.documentPrefix.utf8.count), as: UTF8.self)
     guard let parts = try? pathParts(name), !name.isEmpty,
       parts.joined(separator: "/").utf8.elementsEqual(name.utf8),
-      FinderDocumentSave.destination(path) == name
+      FinderDocumentSave.destination(path)?.utf8.elementsEqual(name.utf8) == true
+        || FinderPackageSave.proposedMember(path)?.utf8.elementsEqual(name.utf8) == true
     else { return nil }
     return name
   }

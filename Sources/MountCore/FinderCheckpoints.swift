@@ -36,9 +36,41 @@ final class FinderCheckpoints: Sendable {
     }
   }
 
+  // A failed directory MOVE can mean that the name already belonged to
+  // another writer, or that the server applied it before a disconnect.
+  // The OS may try to recursively unlink children it never wrote.
+  private let packageHolds = Mutex<FinderLockHistory?>(nil)
+
+  func protectPackage(_ path: String, now: ContinuousClock.Instant = .now) {
+    guard let name = path.remoteName, name.lowercased().hasSuffix(".rtfd") else { return }
+    let sidecar = parent(path).appendingRemote("._" + name)
+    let expiry = now + .seconds(600)
+    packageHolds.withLock { history in
+      if history == nil { history = FinderLockHistory() }
+      history?.retain([path.hashValue: expiry], now: now)
+      history?.retain([sidecar.hashValue: expiry], now: now)
+    }
+  }
+
+  func protectsPackage(_ path: String, now: ContinuousClock.Instant = .now) -> Bool {
+    let bytes = path.utf8
+    guard bytes.contains(UInt8(ascii: ".")) else { return false }
+    return packageHolds.withLock { history in
+      guard history != nil else { return false }
+      for part in bytes.split(separator: UInt8(ascii: "/")) where part.count > 5 {
+        guard String(decoding: part.suffix(5), as: UTF8.self).lowercased() == ".rtfd" else {
+          continue
+        }
+        let folder = String(decoding: bytes[..<part.endIndex], as: UTF8.self)
+        if history?.contains(folder.hashValue, at: now) == true { return true }
+      }
+      return false
+    }
+  }
+
   func protectsCleanup(_ path: String, now: ContinuousClock.Instant = .now) -> Bool {
-    // Only MKCOLs that created actual native save directories enter the
-    // history. Recognizing the spelling alone can never block a deletion.
+    if protectsPackage(path, now: now) { return true }
+    // A scratch-looking name alone can never block a deletion.
     let bytes = path.utf8
     let opening = UInt8(ascii: "(")
     guard bytes.contains(opening) else { return false }
@@ -76,6 +108,19 @@ final class FinderCheckpoints: Sendable {
         save.path.utf8.elementsEqual(path.utf8)
       else { return nil }
       return save
+    }
+  }
+
+  /// Denial and release only. Even an expired claim must let us abort
+  /// a failed save without retaining its file handles until the next mount.
+  func stagedPackage(at source: String) -> FinderPackageSave? {
+    guard let name = source.remoteName, name.lowercased().hasSuffix(".rtfd"),
+      let folder = parent(source).remoteName, FinderSaveFolder.recognizes(folder)
+    else { return nil }
+    let key = parent(parent(source)).appendingRemote("._" + folder)
+    return folders.withLock { table in
+      guard let stored = table[key] else { return nil }
+      return stored.save?.package(at: source, session: stored.session)
     }
   }
 

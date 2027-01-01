@@ -229,6 +229,7 @@ package final class Bridge: @unchecked Sendable {
     _ io: HTTP, request: HTTP.Request, arrival: NativeReadFlights.Ticket?
   ) async {
     var upload = FinderWrites.Attempt()
+    var changingMember: FinderPackageSave?
     var activeRead: (path: String, session: UInt64, attributes: Bool)?
     var nativeGET = false
     var checkedProbe = false
@@ -472,6 +473,17 @@ package final class Bridge: @unchecked Sendable {
         complete = true
       default:
         guard write, !path.isEmpty else { throw Failure(L("Somente leitura."), 403) }
+        if request.method != "UNLOCK", writes.checkpoints.protectsPackage(path) {
+          throw Storage.deleteBlocked
+        }
+        if request.method != "UNLOCK", path.utf8.contains(UInt8(ascii: "(")),
+          let package = writes.checkpoints.stagedPackage(at: parent(path))
+        {
+          changingMember = package
+          guard package.session == readSession, webDAVFS,
+            ["PUT", "LOCK"].contains(request.method)
+          else { throw FinderDocumentSave.packageRefused }
+        }
         if path.remoteParts.contains(where: {
           [".DS_Store", ".Spotlight-V100", ".Trashes", ".fseventsd"].contains($0)
         }) {
@@ -503,24 +515,8 @@ package final class Bridge: @unchecked Sendable {
             io, path: path, headers: h, native: webDAVFS, session: readSession,
             conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)
         case "MKCOL":
-          // A nested directory in this mount's AppKit save folder is
-          // a multi-file save, including custom packages with no extension.
-          // Refuse before accepting the first attachment or moving an original.
-          if webDAVFS, let folder = writes.checkpoints.saveFolder(parent(path), session: readSession),
-            let document = FinderDocumentSave.destination(path)
-          {
-            folder.refusedPackage(at: path)
-            let refusal = FinderDocumentSave.packageRefused
-            writes.report(refusal, attempt: .init(path: document))
-            throw refusal
-          }
-          var creation = conditions
-          if webDAVFS { creation.finderSaveFolder = FinderSaveFolder(path) }
-          try await storage.apply(.mkdir, to: path, conditions: creation, session: readSession)
-          if webDAVFS {
-            writes.checkpoints.createdFolder(
-              path, session: readSession, save: creation.finderSaveFolder)
-          }
+          try await writes.makeDirectory(
+            path, native: webDAVFS, session: readSession, conditions: conditions)
           try await io.respond(201)
         case "DELETE":
           try await writes.delete(
@@ -535,6 +531,7 @@ package final class Bridge: @unchecked Sendable {
         }
       }
     } catch {
+      changingMember?.invalidate()
       let status = (error as? Failure)?.status ?? 500
       // The Finder probes optional metadata frequently. An absent
       // item is a complete, empty reply only after validating the path

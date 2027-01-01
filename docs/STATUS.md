@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.25
+# Mountly 1.0.0-rc.26
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC25 · Em desenvolvimento
+## RC26 · Em desenvolvimento
+
+### Compilação 281
+
+**[M310 · Salvar Como em pacotes RTFD](BUILD.md#salvar-como-em-pacotes-rtfd).** O Finder continua copiando documentos com anexos nos seis serviços diretos. No modo de rede, FileWrapper e NSDocument já conseguem gravar um RTFD novo em SFTP, FTP, FTPS explícito, FTPS implícito e WebDAV com escrita habilitada. Exige nome livre, sem arquivo de atributos anterior, um único nível e até 64 arquivos, incluindo o texto. No FTP e em FTPS continua valendo a exigência de escritor exclusivo.
+
+O Mountly verifica os arquivos recebidos, os bloqueios encerrados pelo macOS e o conteúdo de cada arquivo antes e depois de renomear a pasta. As leituras adicionais dependem do tamanho dos anexos. Uma interrupção mantém os arquivos já recebidos em **Ver pendências** para [exportação local](RECOVERY.md#pacote-com-anexos). O Mountly recusa a troca de pacotes existentes, subpastas e gravações de pacotes por esse fluxo no S3. O S3 não oferece uma renomeação única para todos os objetos.
+
+Nos servidores descartáveis, com a proteção de exclusão ligada e desligada, as nove falhas simuladas em cinco serviços produziram 90 recusas e 180 arquivos recuperados. As dez gravações de controle passaram. A conferência externa preservou o conteúdo do outro cliente, inclusive quando ele chegou durante a última leitura. Esses testes não demonstram atomicidade em servidores sem uma operação condicional de troca.
+
+O AppKit confirmou 20 criações, 28 recusas e 56 reaberturas com novo perfil. Passaram os 941 testes Swift e 33 testes focados com o Thread Sanitizer, além dos dois cenários de pacotes sob o sanitizador. Em uma rodada separada de documentos comuns, um segundo escritor em contêiner Linux interveio nas duas modalidades de salvamento nos seis serviços. O teste conferiu a versão do servidor e a edição exportada no Mac.
+
+## RC25 · Em validação
 
 ### Compilação 280
 

@@ -2021,6 +2021,10 @@ package final class Storage: @unchecked Sendable {
               edit: content, size: size, digest: digest)
           }
         ) { try s.checkSession(token) }
+        if let package = conditions?.packageMember, let previous {
+          guard let backup = names?.backup else { throw FinderVersions.documentChanged }
+          try package.displaced(resolved, backup: backup, old: previous, digest: baseline)
+        }
         if let folder = conditions?.finderSaveFolder, let backup = names?.backup, let previous {
           if previous.size == 0 && snapshot.size > 0 {
             folder.displaced(backup)
@@ -2078,6 +2082,13 @@ package final class Storage: @unchecked Sendable {
         let existing = try s.lookup(dest)
         guard let e = current, existing == nil || save != nil
         else { throw Failure(L("Destino indisponível."), 412) }
+        if let package = conditions?.packagePublication {
+          guard e.directory, existing == nil, save == nil, conditions?.finderMove != nil,
+            let name = dest.remoteName, try s.lookup(parent(dest).appendingRemote("._" + name)) == nil
+          else { throw FinderVersions.documentChanged }
+          try package.require(resolved, at: dest, generation: token, on: s.remote)
+          try package.verify(resolved, on: s.remote, check: check)
+        }
         if e.directory, conditions?.finderMove != nil,
           FinderDocumentSave.displacesDirectory(path, to: dest)
         {
@@ -2117,6 +2128,12 @@ package final class Storage: @unchecked Sendable {
         }
         if e.directory, conditions?.finderMove != nil {
           try s.remote.confirmDirectoryMove(resolved, to: target, check: check)
+          if let package = conditions?.packagePublication {
+            #if DEBUG
+              s.remote.onWriteStage?("packageRenamed")
+            #endif
+            try package.verify(target, on: s.remote, check: check)
+          }
           FinderReservations(profile: s.profile, root: moveRoot).relocated(resolved, to: target)
         }
         if let transfer = conditions?.finderMove, let original = transfer.file {

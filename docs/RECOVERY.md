@@ -35,6 +35,10 @@ Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zer
 
 Se o editor indicar que não conseguiu salvar um documento como `.rtfd`, mantenha a janela aberta. Use **Salvar Como** ou **Duplicar** e escolha um nome novo numa pasta local do Mac. Abra a nova cópia e confira o texto e cada anexo antes de fechar o original. A recusa pode acontecer antes de o editor enviar o conteúdo. Nesse caso **Ver pendências** não tem a versão nova.
 
+A partir da compilação 281, o Mountly pode guardar os arquivos de um RTFD novo em **Ver pendências**. Se a gravação for interrompida depois do envio, procure pelo caminho completo do documento, como `Novo.rtfd/TXT.rtf`. Exporte o texto e os anexos da mesma tentativa para uma pasta vazia no Mac. Confira cada nome antes de dar à pasta a extensão `.rtfd`. Abra o pacote e verifique os anexos. Se a falha ocorreu antes de receber tudo, a lista pode estar incompleta. Mantenha o editor aberto e salve também uma cópia local por ele.
+
+Se a rede caiu depois de o servidor mudar o nome, o pacote pode já estar no destino. Confira os dois caminhos antes de repetir o salvamento. Em SFTP, FTP ou FTPS, evite apagar as pastas `Mountly-lock-…` que sobraram. Sem prova de que a reserva está livre, use outro nome para a cópia.
+
 Em versões anteriores, se o pacote tiver sumido depois da tentativa, confira a pasta no servidor. O original pode estar com um nome como `Relatório.rtfd.sb-b206767f-gi2QWX`. Pode haver outra versão dentro de uma pasta com nome iniciado por `(A Document Being Saved By `. Preserve as duas pastas completas em locais separados no Mac. Renomeie apenas as cópias locais para terminar em `.rtfd`, abra cada uma e confira todos os anexos. Evite combinar os arquivos internos ou apagar qualquer versão no servidor até recuperar o documento.
 
 ### Etiquetas após salvar

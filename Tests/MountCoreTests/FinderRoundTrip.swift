@@ -228,6 +228,12 @@
         }
       }
     case "package": try await lab.exercisePackages()
+    case "package-race":
+      for kind in fixtureProviders where kind != .s3 {
+        do { try await lab.exercisePackageRaces(kind) } catch {
+          Issue.record(error, "Package conflict on \(kind.rawValue)")
+        }
+      }
     case "document": try await lab.exerciseDocuments()
     case "document-tag-conflict":
       for kind in fixtureProviders {

@@ -21,6 +21,7 @@ final class FinderSaveFolder: Sendable {
     var invalid = false
     var attempted = false
     var refusedPackage = false
+    var savingPackage: FinderPackageSave?
 
     var canRetire: Bool {
       guard !invalid else { return false }
@@ -120,9 +121,36 @@ final class FinderSaveFolder: Sendable {
       !name.hasPrefix("._")
     else { return }
     state.withLock { record in
+      if let package = record.savingPackage,
+        !package.source.utf8.elementsEqual(source.utf8)
+          || !package.target.utf8.elementsEqual(destination.utf8)
+      {
+        record.invalid = true
+        return
+      }
       if record.published != nil { record.invalid = true }
       record.published = name
       if pair?.document == destination { record.paired = pair }
+    }
+  }
+
+  func prepare(_ package: FinderPackageSave) throws {
+    try state.withLock { record in
+      guard !record.invalid, record.published == nil, !record.refusedPackage,
+        !record.attempted, record.savingPackage == nil, record.receipts.isEmpty,
+        parent(package.source).utf8.elementsEqual(path.utf8)
+      else { throw FinderDocumentSave.packageRefused }
+      record.savingPackage = package
+    }
+  }
+
+  func package(at source: String, session: UInt64) -> FinderPackageSave? {
+    state.withLock { record in
+      guard !record.invalid, !record.refusedPackage, !record.attempted, record.published == nil,
+        let package = record.savingPackage, package.session == session,
+        package.source.utf8.elementsEqual(source.utf8)
+      else { return nil }
+      return package
     }
   }
 
@@ -131,7 +159,10 @@ final class FinderSaveFolder: Sendable {
   /// even if another save starts before DELETE.
   func refusedPackage(at child: String) {
     guard parent(child).utf8.elementsEqual(path.utf8), child.remoteName != nil else { return }
-    state.withLock { $0.refusedPackage = true }
+    state.withLock { record in
+      if record.savingPackage != nil { record.invalid = true }
+      record.refusedPackage = true
+    }
   }
 
   /// The Mac can retry DELETE after losing the first reply. Do not
