@@ -433,9 +433,18 @@ final class NativeReadDelivery: Sendable {
               path, entry: entry, session: session, digest: digest, attributes: attributes)
           }
         }
-        try await io.respond(status, fields, length: range.count)
+        // A whole AppleDouble block or small document already fits in
+        // memory. Keep the verified body and header in a single send,
+        // without copying a large stage into the response buffer.
+        if data.count == range.count && data.count <= 4096 {
+          try await io.respond(status, fields, data)
+        } else {
+          try await io.respond(status, fields, length: range.count)
+          try await io.send(data)
+        }
+      } else {
+        try await io.send(data)
       }
-      try await io.send(data)
       receipt?.received(data)
       storage.readActivity.received(path, at: offset, count: data.count, epoch: epoch)
       offset += Int64(data.count)

@@ -28,14 +28,105 @@ final class Editor: NSDocument {
       if written != 0 { throw EditorError("Failed to write tags (\(errno))") }
     }
   }
-  nonisolated static func verify(_ url: URL, _ expected: Data) throws {
-    var buffer = Data(count: expected.count)
-    let count = buffer.withUnsafeMutableBytes {
-      getxattr(url.path, revision, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+  // Resolve the live ATTR entries, never old bytes in padding.
+  nonisolated static func checkedSidecar(_ url: URL, expected: Data, mismatch: Data? = nil) throws
+    -> String
+  {
+    let sidecar = url.deletingLastPathComponent().appending(
+      component: "._" + url.lastPathComponent)
+    let data = try Data(contentsOf: sidecar)
+    let error = EditorError("Invalid attribute table on \(url.lastPathComponent)")
+    guard data.count == 4096, data.prefix(8).elementsEqual([0, 5, 22, 7, 0, 2, 0, 0]),
+      data[84..<88].elementsEqual("ATTR".utf8)
+    else { throw error }
+    func uint(_ pos: Int, _ width: Int = 4) -> Int {
+      data[pos..<(pos + width)].reduce(0) { ($0 << 8) | Int($1) }
     }
-    guard count == expected.count && buffer == expected else {
-      throw EditorError("Wrong revision attribute on \(url.lastPathComponent)")
+    let start = uint(96)
+    let end = start + uint(100)
+    let count = uint(118, 2)
+    guard (1..<64).contains(count), start > 120, start < end, end <= 3810 else { throw error }
+    var cursor = 120
+    var entries = [String: Range<Int>]()
+    for _ in 0..<count {
+      guard cursor + 11 < start else { throw error }
+      let pos = uint(cursor)
+      let length = uint(cursor + 4)
+      let stop = cursor + 11 + Int(data[cursor + 10])
+      let region = pos..<(pos + length)
+      guard start <= pos, pos + length <= end, stop > cursor + 12, stop <= start,
+        data[stop - 1] == 0, !entries.values.contains(where: { $0.overlaps(region) }),
+        let name = String(bytes: data[(cursor + 11)..<(stop - 1)], encoding: .utf8),
+        entries[name] == nil
+      else { throw error }
+      entries[name] = region
+      cursor = (stop + 3) & ~3
     }
+    guard cursor == start, let field = entries[revision],
+      entries.values.reduce(0, { $0 + $1.count }) == end - start,
+      data[field] == expected
+    else { throw error }
+    guard let mismatch, entries.count == 2, entries["com.apple.lastuseddate#PS"]?.count == 16
+    else { return "\(field.lowerBound)" }
+    let prior = (120 + 11 + revision.utf8.count + 1 + 3) & ~3
+    let fromTable =
+      prior + mismatch.count <= start && data[prior..<(prior + mismatch.count)] == mismatch
+    return "\(prior)/\(field.lowerBound) index=\(fromTable)"
+  }
+
+  nonisolated static func verify(_ url: URL, _ expected: Data, fixedSize: Bool = false) throws {
+    // Normal callers measure first and check the length again at the
+    // end, like MacMetadata. Also probe callers with a fixed-size field.
+    if !fixedSize {
+      let names = MacAttributeValue.names { listxattr(url.path, $0, $1, XATTR_NOFOLLOW) }
+      guard names?.contains(revision) == true else {
+        throw EditorError("Missing revision or invalid attribute list")
+      }
+    }
+    let length =
+      fixedSize ? expected.count : getxattr(url.path, revision, nil, 0, 0, XATTR_NOFOLLOW)
+    guard length == expected.count else {
+      throw EditorError("Unexpected attribute length: \(length)")
+    }
+    var buffer = Data(count: length)
+    var first = Data()
+    var count = -1
+    var again = -1
+    var failure: Int32 = 0
+    var secondFailure: Int32 = 0
+    let stable = buffer.withUnsafeMutableBytes { bytes in
+      count = getxattr(url.path, revision, bytes.baseAddress, bytes.count, 0, XATTR_NOFOLLOW)
+      if count < 0 { failure = errno }
+      first = Data(bytes)
+      return MacAttributeValue.confirm(bytes) { reread in
+        again = getxattr(url.path, revision, reread.baseAddress, reread.count, 0, XATTR_NOFOLLOW)
+        if again < 0 { secondFailure = errno }
+        return again
+      }
+    }
+    // Never retry a failed sample, even if a subsequent lookup succeeded.
+    let final = getxattr(url.path, revision, nil, 0, 0, XATTR_NOFOLLOW)
+    guard
+      count == expected.count && stable && buffer == expected && first == expected
+        && final == expected.count
+    else {
+      let moment = Int64(Date().timeIntervalSince1970 * 1000)
+      let mismatches = zip(first, expected).filter { $0 != $1 }.count
+      let zeros = first.filter { $0 == 0 }.count
+      let recovered = again == expected.count && buffer == expected
+      let info =
+        (try? checkedSidecar(url, expected: expected, mismatch: first == expected ? buffer : first))
+        ?? "unavailable"
+      throw EditorError(
+        "Wrong revision attribute on \(url.lastPathComponent), first=\(count)/\(failure), "
+          + "expected=\(expected.count), final=\(final), second=\(again)/\(secondFailure), recovered=\(recovered), "
+          + "mismatches=\(mismatches), zeros=\(zeros), ms=\(moment), stable=\(stable), "
+          + "offsets=\(info)")
+    }
+  }
+  nonisolated override func read(from url: URL, ofType typeName: String) throws {
+    try super.read(from: url, ofType: typeName)
+    try Self.verify(url, snapshot.withLock { $0 })
   }
   nonisolated override func write(to url: URL, ofType typeName: String) throws {
     try super.write(to: url, ofType: typeName)
@@ -105,6 +196,23 @@ func require(_ condition: Bool, _ message: String) throws {
           "Wrong mount visibility or access mode")
         if conflict {
           try await conflicts(controller, at: root)
+        } else if let raw = ProcessInfo.processInfo.environment["MOUNTLY_EDITOR_ROUNDS"] {
+          guard let count = Int(raw), (1...40).contains(count) else {
+            throw EditorError("Invalid number of editor rounds")
+          }
+          alarm(UInt32(max(180, count * 15)))
+          var failures = 0
+          for index in 0..<count {
+            let folder = root.appending(path: "Round-\(index)", directoryHint: .isDirectory)
+            do {
+              try await run(controller, at: folder, editing: editing)
+            } catch {
+              print("EDITOR ROUND FAIL", index, stage, error)
+              failures += 1
+              if !controller.documents.isEmpty { throw error }
+            }
+          }
+          try require(failures == 0, "Failed \(failures) of \(count) editor rounds")
         } else {
           try await run(controller, at: root, editing: editing)
         }
@@ -123,6 +231,21 @@ func require(_ condition: Bool, _ message: String) throws {
       exit(1)
     }
   }
+  // Compare the advisory lock used by ordinary AppleDouble access with
+  // two independent opens of our own disposable document. No writes.
+  static func checkLocks(_ file: URL) throws {
+    let first = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    guard first >= 0 else { throw EditorError("First probe open failed") }
+    defer { Darwin.close(first) }
+    let next = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+    guard next >= 0 else { throw EditorError("Second probe open failed") }
+    defer { Darwin.close(next) }
+    let shared = flock(first, LOCK_SH | LOCK_NB) == 0
+    let error = shared ? (flock(next, LOCK_EX | LOCK_NB) != 0 ? errno : 0) : errno
+    let local = CommandLine.arguments.count == 1
+    print("EDITOR LOCK", local ? "local" : "volume", "shared", shared, "exclusive", error)
+    if local { try require(shared && error == EWOULDBLOCK, "Expected local advisory locks") }
+  }
   static func run(_ controller: Controller, at root: URL, editing: Bool) async throws {
     stage = "open panel"
     let panel = NSOpenPanel()
@@ -135,6 +258,9 @@ func require(_ condition: Bool, _ message: String) throws {
     let source = selected.appending(path: original)
     let target = root.appending(path: duplicate)
     if editing {
+      if ProcessInfo.processInfo.environment["MOUNTLY_EDITOR_TRACE"] == "1" {
+        try checkLocks(source)
+      }
       stage = "save panel"
       let save = NSSavePanel()
       save.allowedContentTypes = [.plainText]
@@ -155,17 +281,36 @@ func require(_ condition: Bool, _ message: String) throws {
       stage = "reopen \(file.lastPathComponent)"
       let item = try await open(controller, file, expecting: expected)
       close(item)
-      try Editor.verify(file, Data(expected.utf8))
+      stage = "closed " + file.lastPathComponent
+      let bytes = Data(expected.utf8)
+      let coordinatedFirst =
+        ProcessInfo.processInfo.environment["MOUNTLY_EDITOR_COORDINATED"] == "1"
+      if !coordinatedFirst {
+        if CommandLine.arguments.count == 3 { _ = try Editor.checkedSidecar(file, expected: bytes) }
+        try Editor.verify(file, bytes)
+      }
       try require(controller.documents.isEmpty, "Still has documents")
-      stage = "coordinated read"
+      stage = "coordinated read \(file.lastPathComponent)"
       var failure: NSError?
-      var result: Data?
+      var result: Result<Data, Error>?
       NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: &failure)
       { selected in
-        result = try? Data(contentsOf: selected)
+        result = Result {
+          // Exercise both orders. A client can ask for an attribute
+          // before opening the data fork or after reading it.
+          if coordinatedFirst { try Editor.verify(selected, bytes, fixedSize: true) }
+          let contents = try Data(contentsOf: selected)
+          if !coordinatedFirst { try Editor.verify(selected, bytes) }
+          return contents
+        }
       }
       if let failure { throw failure }
-      try require(result == Data(expected.utf8), "Wrong bytes during coordinated read")
+      try require(try result?.get() == bytes, "Wrong bytes during coordinated read")
+      if coordinatedFirst {
+        stage = "after coordinated read \(file.lastPathComponent)"
+        try Editor.verify(file, bytes)
+        if CommandLine.arguments.count == 3 { _ = try Editor.checkedSidecar(file, expected: bytes) }
+      }
     }
     try require(NSApp.windows.allSatisfy { !$0.isVisible }, "Visible editor")
     print("PASS editor", editing ? "saving" : "reading")

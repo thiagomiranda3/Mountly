@@ -15,8 +15,8 @@
           // the same full GET. Count whole-file reads separately.
           let fullReads = Mutex<[String: [Int64]]>([:])
           for (bridge, label) in [(a, "S3"), (b, "SFTP")] {
-            bridge.onFinderRead.withLock { observer in
-              observer = { size, range, partial in
+            bridge.testObserver.withLock { observer in
+              observer = Bridge.TestObserver(read: { size, range, partial in
                 if control && !partial {
                   fullReads.withLock { $0[label, default: []].append(size) }
                 }
@@ -24,12 +24,12 @@
                 let mode = partial ? "range" : "full"
                 let line = "FINDER_READ \(clock) \(label) \(mode) \(size) \(range)\n"
                 try? FileHandle.standardOutput.write(contentsOf: Data(line.utf8))
-              }
+              })
             }
           }
           defer {
-            a.onFinderRead.withLock { $0 = nil }
-            b.onFinderRead.withLock { $0 = nil }
+            a.testObserver.withLock { $0 = nil }
+            b.testObserver.withLock { $0 = nil }
           }
           var previous: [String: [Int64]] = [:]
           func snapshot(_ phase: String) throws {

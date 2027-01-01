@@ -760,7 +760,8 @@ def prepare_editor(target):
     editor = target / "Mountly Editor"
     source = Path(__file__).resolve().with_name("finder_editor.swift")
     subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6",
-                    source, "-o", editor], check=True, timeout=120)
+                    source, source.parent.parent / "Sources/MountCore/MacAttributeValue.swift",
+                    "-o", editor], check=True, timeout=120)
     subprocess.run([editor], check=True, timeout=75)
 
 
@@ -1137,11 +1138,19 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
+    rounds = None
+    focus = None
+    if mode == "editor":
+        focus = env.get("MOUNTLY_EDITOR_FOCUS")
+        check(focus is None or focus in DIRECT, "Unknown editor provider")
+        if "MOUNTLY_EDITOR_ROUNDS" in env:
+            rounds = int(env["MOUNTLY_EDITOR_ROUNDS"])
+            check(1 <= rounds <= 40, "Expected 1 to 40 AppKit rounds")
     if mode in ("editor", "editor-race"):
         prepare_editor(target)
     if mode == "continuation":
         continuation = {
-            "Small": b"m" * 4101, "._Report": b"m" * 265955, "Large": b"m" * ((2 << 20) + 283),
+            "Block": b"m" * 4096, "Small": b"m" * 4101, "._Report": b"m" * 265955, "Large": b"m" * ((2 << 20) + 283),
             "Changed": b"m" * 265955,
         }
         # This object predates versioning. Its null version must not
@@ -1174,6 +1183,8 @@ def run(base, root, store, env):
         for index in range(5001):
             (pages / f"file-{index:04d}").touch()
     for kind in DIRECT:
+        if focus and kind != focus:
+            continue
         if mode == "copy":
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
@@ -1189,6 +1200,9 @@ def run(base, root, store, env):
             seed = {name + "/Report.txt": b"base-value" for name in EDITOR_CONFLICTS}
         elif mode == "editor":
             seed = {"Relatório #1.txt": b"Initial text\n"}
+            if rounds:
+                seed = {f"Round-{index}/" + name: body
+                        for index in range(rounds) for name, body in seed.items()}
         elif mode == "continuation":
             seed = dict(continuation)
             if kind == "S3":
@@ -1226,7 +1240,10 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 seed["Stalled/Check.txt"] = b"held"
         put_server(root, store, kind, seed)
-    result = run_finder(target, env, timeout=1200 if bulk else 420)
+    timeout = 1200 if bulk else 420
+    if rounds:
+        timeout = max(timeout, 90 + 2 * max(180, rounds * 15) * (1 if focus else len(DIRECT)))
+    result = run_finder(target, env, timeout=timeout)
     if result.returncode:
         print(f"Finder {mode} Swift run failed ({result.returncode}). "
               "Checking the remaining server state after an incomplete test.", flush=True)
@@ -1240,6 +1257,8 @@ def run(base, root, store, env):
     elif mode in ("return", "rename"):
         verify("Original directory", observed_disk(target / "Original"), tree())
     for i, kind in enumerate(DIRECT):
+        if focus and kind != focus:
+            continue
         replace = (mode == "occupied" and env.get("MOUNTLY_FINDER_NATIVE") == "1"
                    and kind in ("S3", "WebDAV"))
         if mode == "copy":
@@ -1358,7 +1377,17 @@ def run(base, root, store, env):
             continue
         elif mode == "editor":
             try:
-                verify_editor(kind, observed_server(root, store, kind))
+                rows = list(observed_server(root, store, kind))
+                if rounds:
+                    prefixes = [f"Round-{index}/" for index in range(rounds)]
+                    check(all(name.startswith(tuple(prefixes)) for name, _ in rows),
+                          f"{kind} unexpected file outside an AppKit round")
+                    for prefix in prefixes:
+                        verify_editor(kind, [(name.removeprefix(prefix), data)
+                                             for name, data in rows
+                                             if name.startswith(prefix) and name != prefix])
+                else:
+                    verify_editor(kind, rows)
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
             continue
@@ -1485,5 +1514,7 @@ def run(base, root, store, env):
         print("PASS Finder archive-suffix", len(DIRECT), "providers, original and recovered edit")
     elif mode == "package-race":
         print("PASS Finder package-race", len(DIRECT) - 1, "providers, S3 untouched")
+    elif mode == "editor" and (focus or rounds):
+        print("PASS Finder editor", focus or "all providers", rounds or 1, "rounds per provider")
     else:
         print("PASS Finder", mode, len(DIRECT), "providers, all bytes and empty folders after eject")

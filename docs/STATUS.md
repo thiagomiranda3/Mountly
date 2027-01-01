@@ -10,6 +10,24 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC34 · Em desenvolvimento
 
+### Compilação 310
+
+**[M310 · Recusar a leitura de atributos em transição](BUILD.md#edição-em-um-processo-appkit).** Em uma pasta de rede, um editor abriu uma cópia criada com Salvar Como. O texto voltou correto. Durante o registro do último uso, `getxattr` informou sucesso e retornou 18 bytes do índice do AppleDouble no lugar do atributo do documento. A entrada do atributo tinha mudado da posição 160 para a 200. O formato observado é compatível com as [etapas separadas de localização e leitura no código público do XNU](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_xattr.c#L1550-L1625). O ensaio não identifica a versão desse código no sistema.
+
+Para vincular uma revisão ou conferir uma recuperação, o Mountly compara duas leituras de cada atributo comum. Se divergirem ou surgir um atributo onde a lista estava vazia, a conferência falha e a cópia local continua disponível. Até 1 KiB a comparação é direta. Para valores maiores o Mountly compara os resumos SHA-256 reutilizando o espaço da primeira leitura. O recurso continua em blocos. Listar a pasta não lê os valores.
+
+Na listagem, até 1 KiB de nomes cabe em uma única chamada. Se [listxattr](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/listxattr.2.html) indicar falta de espaço, a consulta mede a lista e exige a leitura integral dentro do limite de 1 MiB. Na medição local otimizada, a mediana para dois atributos passou de 7,34 para 3,06 microssegundos. Sem atributos, ficou próxima de 1,97 microssegundo nos dois casos. Seis amostras alternaram a ordem das rotinas com 15 mil consultas por amostra. Essa medida cobre os nomes em um arquivo local.
+
+**Limite observado.** Um aplicativo que consulta o atributo por conta própria pode receber a primeira amostra incorreta durante uma alteração simultânea, inclusive dentro de uma leitura coordenada. Em duas baterias de 16 sequências no WebDAV, o teste que pediu os atributos primeiro registrou sete e onze falhas respectivamente. A proteção compartilhada recusou as 18 leituras. O índice ativo do arquivo auxiliar tinha o valor correto em todos os casos. A nova montagem e as 32 conferências no servidor passaram.
+
+No FTP também houve uma divergência na segunda amostra depois de uma primeira leitura correta. Ambas tinham 18 bytes. Em um teste com duas aberturas independentes do mesmo arquivo, `flock` recusou a tentativa de bloqueio exclusivo durante um bloqueio compartilhado no disco local. No volume de rede do WebDAV, as 12 tentativas foram aceitas. [O código público do WebDAVFS](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/webdav_fs.kextproj/webdav_fs.kmodproj/webdav_vnops.c#L4491-L4506) também ilustra por que não se deve depender desse tipo de bloqueio.
+
+Com a busca de nomes em uma chamada e a conferência do bloco auxiliar na montagem, 12 sequências no WebDAV e 16 no FTP passaram na abertura, no fechamento e na remontagem. O ensaio comum com os seis protocolos também passou. O laboratório ainda exige que a primeira e a segunda amostra coincidam com o valor esperado. Isso não exclui uma corrida em aplicativos com outra ordem de acesso.
+
+Passaram 1.022 testes Swift. O Thread Sanitizer acompanhou 19 testes focados e os ensaios de retomada de leitura e de conflito de edição nos seis protocolos, incluindo a recuperação das 24 edições e dos atributos correspondentes.
+
+**M317 · Menos chamadas para arquivos pequenos.** Uma resposta verificada de até 4.096 bytes chega à camada de rede junto com o cabeçalho. O teste de retomada conta as chamadas de envio para corpos completos e parciais. A mudança não dá atomicidade a leituras de atributos de outros aplicativos.
+
 ### Compilação 309
 
 **[M317 · Evitar uma segunda transferência ao abrir no S3](BUILD.md#atalhos-em-uma-janela-do-finder).** No mesmo ensaio da compilação 308, o Finder pediu os cinco arquivos e três retomadas. Na abertura, os GETs ao S3 caíram de oito para cinco. O volume transferiu 14.739.574 bytes de conteúdo, 49,9% a menos. A cópia posterior com ⌘V ocorreu fora da janela de reaproveitamento. Incluindo essa cópia, a economia foi de 38,8%. As três consultas HEAD na abertura foram mantidas. No SFTP, que não ofereceu uma identidade de versão equivalente, a abertura continuou em 29.423.856 bytes. Os dez originais e as duas cópias locais passaram na comparação.
@@ -26,7 +44,7 @@ Com a janela do Finder, em uma rodada instrumentada, a ponte recebeu cinco pedid
 
 O custo depende do tipo de arquivo, da atividade do sistema e do modo de exibição. Em outra rodada o SFTP trouxe o ZIP uma vez a mais. O laboratório separa consultas à ponte de transferências remotas e não atribui as consultas a um processo específico do sistema. A instrumentação de pedidos é exclusiva de depuração.
 
-## RC33 · Em validação
+## RC33 · Publicação suspensa
 
 ### Compilação 307
 
@@ -37,6 +55,8 @@ Com a exclusão permitida na conta SFTP de teste, os dois originais continuaram 
 Na rodada com a janela visível, o SFTP registrou dois cortes por arquivo ao entrar na pasta e outro corte em cada comando de mover. A rodada com `FileManager` registrou apenas um por arquivo. Os números descrevem uma conexão com falhas. A medição de tráfego em uma pasta acessível está em M317.
 
 Passaram 1.017 testes Swift. O Thread Sanitizer acompanhou 11 testes selecionados e os ensaios de interrupção com e sem repetição automática pelo laboratório. Os dois controles exigem que a origem registre a interrupção como falha de conexão.
+
+Na verificação integral da compilação 307, a leitura imediata do atributo da cópia em um volume WebDAV apresentou o mesmo problema observado no FTP na compilação 304. A montagem seguinte e os dados nos seis servidores passaram. A [compilação 310](#compilação-310) detalha a proteção adotada.
 
 ### Compilação 306
 

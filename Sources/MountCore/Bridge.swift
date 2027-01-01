@@ -111,8 +111,20 @@ package final class Bridge: @unchecked Sendable {
   private let versions: FinderVersions?
   private let nativeReads = NativeReadDelivery()
   #if DEBUG
-    // Payload sizes only. No URLs, paths, credentials or validators.
-    let onFinderRead = Mutex<(@Sendable (Int64, Range<Int64>, Bool) -> Void)?>(nil)
+    // Snapshot an immutable object, never an inout optional function.
+    // Repeated reads of the latter can accumulate reabstraction thunks
+    // and overflow the test thread stack when the callback is cleared.
+    final class TestObserver: Sendable {
+      typealias Read = @Sendable (Int64, Range<Int64>, Bool) -> Void
+      typealias Response = @Sendable (String, String, Int, String, Int) -> Void
+      let read: Read?
+      let response: Response?
+      init(read: Read? = nil, response: Response? = nil) {
+        self.read = read
+        self.response = response
+      }
+    }
+    let testObserver = Mutex<TestObserver?>(nil)
   #endif
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
@@ -232,6 +244,19 @@ package final class Bridge: @unchecked Sendable {
         } else {
           if index > 0 { arrival = nativeReads.arriving() }
           await serveDAV(io, request: request, arrival: arrival)
+          #if DEBUG
+            if let observe = testObserver.withLock({ $0 })?.response,
+              fields["authorization"] == authorization,
+              let path = try? parse(request.target)
+            {
+              let controls = [
+                "range", "if-range", "if-modified-since", "if-none-match", "if-match",
+                "if-unmodified-since",
+              ]
+              let flags = controls.filter { fields[$0] != nil }.joined(separator: "|")
+              observe(path, request.method, io.testStatus, flags, io.testSends)
+            }
+          #endif
           if let ticket = arrival { nativeReads.abandon(ticket) }
           arrival = nil
         }
@@ -468,7 +493,7 @@ package final class Bridge: @unchecked Sendable {
           // Demo's virtual 100 GiB of zeros have no upstream dependency.
           if tracked {
             #if DEBUG
-              onFinderRead.withLock { $0 }?(e.size, range, requested != nil)
+              testObserver.withLock { $0 }?.read?(e.size, range, requested != nil)
             #endif
             try await nativeReads.send(
               io, storage: storage, path: path, entry: e, range: range,

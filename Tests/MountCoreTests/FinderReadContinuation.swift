@@ -1,6 +1,7 @@
 #if DEBUG
   import CryptoKit
   import Foundation
+  import Synchronization
   import Testing
   @testable import MountCore
 
@@ -59,8 +60,18 @@
       let client = try await NetworkVolume(storage, logs: root.appending(path: "journal"))
       defer { client.stop() }
       let native = ["User-Agent": "WebDAVFS/3.0.0"]
+      let writes = Mutex([String: Set<Int>]())
+      client.bridge.testObserver.withLock { observer in
+        observer = Bridge.TestObserver(response: { path, method, status, _, sends in
+          guard (path == "Block" || path == "Small"), method == "GET",
+            status == 200 || status == 206
+          else { return }
+          _ = writes.withLock { $0["\(path) \(status)", default: []].insert(sends) }
+        })
+      }
+      defer { client.bridge.testObserver.withLock { $0 = nil } }
       for (name, length, offset) in [
-        ("Small", 4101, 4001), ("._Report", 265955, 212992),
+        ("Block", 4096, 1), ("Small", 4101, 4001), ("._Report", 265955, 212992),
         ("Large", (2 << 20) + 283, 228675),
       ] {
         let original = Data(repeating: 0x6D, count: length)
@@ -129,6 +140,10 @@
           #expect(error.status == 412)
         }
       }
+      // Count Network.framework sends, not packets. A full 4 KiB block
+      // and both short suffixes should need just one scheduled send.
+      let observed = writes.withLock { $0 }
+      #expect(observed == ["Block 200": [1], "Block 206": [1], "Small 200": [2], "Small 206": [1]])
       print("NATIVE RESUME REFUSAL", kind.rawValue, refusal.status)
       if kind == .s3 {
         try await exerciseS3Replay()

@@ -52,20 +52,29 @@ package struct MacMetadata: OptionSet, Sendable {
     }
   }
 
+  #if DEBUG
+    // nil covers the observation that the initial list was empty.
+    @TaskLocal static var afterAttributeValue: (@Sendable (String?) throws -> Void)?
+  #endif
+
+  private static func confirmValue(
+    _ file: Attributes, name: String, buffer: UnsafeMutableRawBufferPointer
+  ) throws {
+    let stable = try MacAttributeValue.confirm(buffer) { bytes in
+      #if DEBUG
+        try afterAttributeValue?(name)
+      #endif
+      try Task.checkCancellation()
+      return file.read(name, bytes.baseAddress, bytes.count)
+    }
+    guard stable else { throw error }
+  }
+
   private static func names(_ file: URL) throws -> [String] { try names(.path(file)) }
 
   private static func names(_ file: Attributes) throws -> [String] {
-    let size = file.list(nil, 0)
-    guard size >= 0, size <= 1 << 20 else { throw error }
-    guard size > 0 else { return [] }
-    var buffer = [CChar](repeating: 0, count: size)
-    let count = file.list(&buffer, size)
-    guard count == size, buffer.last == 0 else { throw error }
-    return try buffer.split(separator: 0).map { bytes in
-      guard let name = String(validating: bytes.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-      else { throw error }
-      return name
-    }
+    guard let result = MacAttributeValue.names(file.list) else { throw error }
+    return result
   }
 
   /// Resource forks can exceed the size of the data fork. Account for
@@ -93,7 +102,11 @@ package struct MacMetadata: OptionSet, Sendable {
     return result
   }
 
-  func proof(_ file: URL) throws -> Data? { isEmpty ? nil : try Self.signature(file) }
+  func proof(_ file: URL) throws -> Data? {
+    if !isEmpty { return try Self.signature(file) }
+    guard Attributes.path(file).list(nil, 0) == 0 else { throw Self.error }
+    return nil
+  }
 
   // Bind the exact attribute names, lengths and values, never log their
   // contents. macOS supports positional xattr reads for the resource fork.
@@ -190,6 +203,9 @@ package struct MacMetadata: OptionSet, Sendable {
           let count = min(length - offset, buffer.count)
           let n = file.read(name, buffer.baseAddress, count, UInt32(offset))
           guard n == count else { throw error }
+          // The resource fork is a separate, potentially multi-GiB
+          // stream, already checked end to end against its counterpart.
+          if !fork { try confirmValue(file, name: name, buffer: buffer) }
           if markingHidden && name == finder { buffer[8] |= 0x40 }
           update(UnsafeRawBufferPointer(rebasing: buffer[..<n]))
           offset += n
@@ -197,7 +213,12 @@ package struct MacMetadata: OptionSet, Sendable {
       }
       guard file.read(name) == length else { throw error }
     }
-    if !keys.isEmpty {
+    if keys.isEmpty {
+      #if DEBUG
+        try afterAttributeValue?(nil)
+      #endif
+      guard file.list(nil, 0) == 0 else { throw error }
+    } else {
       guard try sorted(names(file)).map({ Data($0.utf8) }) == actual.map({ Data($0.utf8) })
       else { throw error }
     }

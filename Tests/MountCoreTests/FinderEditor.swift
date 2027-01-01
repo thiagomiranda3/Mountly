@@ -23,11 +23,33 @@
     }
 
     func exerciseEditor() async throws {
-      for kind in fixtureProviders {
+      let focus = ProcessInfo.processInfo.environment["MOUNTLY_EDITOR_FOCUS"]
+      let providers = fixtureProviders.filter { focus == nil || focus == $0.rawValue }
+      try #require(!providers.isEmpty)
+      for kind in providers {
         for edit in [true, false] {
           let p = try profile(kind, hidden: true, writable: edit)
           let mode = edit ? "edit" : "reopen"
-          try await mounted(p) { point, _ in
+          try await mounted(p) { point, bridge in
+            if ProcessInfo.processInfo.environment["MOUNTLY_EDITOR_TRACE"] == "1" {
+              bridge.testObserver.withLock { callback in
+                callback = Bridge.TestObserver(response: { path, method, status, flags, sends in
+                  let parts = path.split(separator: "/")
+                  guard let leaf = parts.last, leaf.hasPrefix("._") else { return }
+                  let names = ["._Cópia + 2.txt", "._Relatório #1.txt", "._Arquivo separado.txt"]
+                  guard let doc = names.firstIndex(of: String(leaf)) else { return }
+                  let number = parts.first.flatMap {
+                    $0.hasPrefix("Round-") ? Int($0.dropFirst(6)) : nil
+                  }
+                  let nested = parts.count > (number == nil ? 1 : 2)
+                  let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+                  let fields = "\(stamp) \(mode) \(number ?? -1) \(doc) \(nested ? "tmp" : "root")"
+                  let line = "EDITOR_RESPONSE \(fields) \(method) \(status) \(flags) tx=\(sends)\n"
+                  try? FileHandle.standardOutput.write(contentsOf: Data(line.utf8))
+                })
+              }
+            }
+            defer { bridge.testObserver.withLock { $0 = nil } }
             try await Self.runEditor(under: root, on: point, mode: mode)
           }
           #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))

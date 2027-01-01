@@ -7,6 +7,10 @@ final class HTTP {
   let conn: NWConnection
   var buffer = Data(), sent = false, method = ""
   var reusable = false
+  #if DEBUG
+    private(set) var testStatus = 0
+    private(set) var testSends = 0
+  #endif
   struct ResponseBody {
     private var remaining: Int?
     var finished: Bool { remaining == 0 }
@@ -48,6 +52,9 @@ final class HTTP {
     _ data: Data, ending: Bool = false, holding ticket: ImageTransfers.Reservation? = nil
   ) async throws {
     try body.consume(data.count)
+    #if DEBUG
+      testSends += 1
+    #endif
     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
       let context: NWConnection.ContentContext = ending ? .finalMessage : .defaultMessage
       let completion: NWConnection.SendCompletion = .contentProcessed { e in
@@ -129,6 +136,10 @@ final class HTTP {
   typealias Request = (method: String, target: String, fields: [String: String])
   func headers() async throws -> Request {
     sent = false
+    #if DEBUG
+      testStatus = 0
+      testSends = 0
+    #endif
     body = ResponseBody()
     reusable = false
     method = ""
@@ -237,6 +248,9 @@ final class HTTP {
     return file == nil ? Data() : Data(hash.finalize())
   }
   func startListing() async throws {
+    #if DEBUG
+      testStatus = 207
+    #endif
     reusable = false
     sent = true
     try await send(
@@ -283,6 +297,9 @@ final class HTTP {
   func respond(
     _ code: Int, _ headers: [String: String] = [:], _ data: Data = Data(), length: Int? = nil
   ) async throws {
+    #if DEBUG
+      testStatus = code
+    #endif
     let reason =
       [
         200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 207: "Multi-Status",
