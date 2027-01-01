@@ -142,7 +142,7 @@ package enum Mount {
         ])
         guard props?.volumeIsLocal == true, props?.volumeIsReadOnly == (bridge.edits == nil),
           props?.volumeIsEjectable == true,
-          props?.volume?.standardizedFileURL.path == point.standardizedFileURL.path
+          let actual = props?.volume, samePoint(actual, point)
         else {
           throw Failure(L("O macOS não confirmou o disco local."))
         }
@@ -211,7 +211,7 @@ package enum Mount {
     ])
     guard props.volumeIsLocal == true, props.volumeIsEjectable == true,
       isImage(point),
-      props.volume?.standardizedFileURL.path == point.standardizedFileURL.path
+      let actual = props.volume, samePoint(actual, point)
     else {
       throw Failure(L("O macOS não confirmou o disco local."))
     }

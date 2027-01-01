@@ -75,3 +75,40 @@ import Testing
     await #expect(throws: CancellationError.self) { try await cancelled.value }
   }
 #endif
+
+@Test func mountIdentityUsesOnlyLocalURLComponents() throws {
+  let canonical = URL(filePath: "/var/tmp/Dados #1 + %", directoryHint: .isDirectory)
+  let aliases = [
+    "file:///private/var/tmp/Dados%20%231%20+%20%25/",
+    "file:///System/Volumes/Data/private/var/tmp/Dados%20%231%20+%20%25",
+    "file://localhost/var/tmp/Dados%20%231%20%2B%20%25/",
+  ]
+  for spelling in aliases {
+    let other = try #require(URL(string: spelling))
+    #expect(Mount.samePoint(canonical, other))
+    #expect(MountTable.localPath(other) == canonical.path)
+  }
+  let composed = URL(filePath: "/Volumes/Relatório", directoryHint: .isDirectory)
+  let decomposed = URL(filePath: "/Volumes/Relato\u{301}rio", directoryHint: .isDirectory)
+  #expect(Mount.samePoint(composed, decomposed))
+  #expect(
+    !Mount.samePoint(composed, URL(filePath: "/Volumes/relatório", directoryHint: .isDirectory)))
+  let percent = URL(filePath: "/Volumes/%2F", directoryHint: .isDirectory)
+  #expect(MountTable.localPath(percent) == "/Volumes/%2F")
+  #expect(
+    !Mount.samePoint(canonical, canonical.appending(path: "Child", directoryHint: .isDirectory)))
+}
+
+@Test func ambiguousURLCannotAuthorizeEjection() throws {
+  for value in [
+    "file://other.invalid/Volumes/A", "file://foo@localhost/Volumes/A",
+    "file://localhost:999/Volumes/A", "https://localhost/Volumes/A",
+    "file:///Volumes/one/%2e%2e/A", "file:///Volumes/./A", "file:///Volumes//A",
+    "file:///Volumes/A?query", "file:///Volumes/A#fragment",
+    "file:///Volumes/%2F", "file:///Volumes/A%00B", "file:///Volumes/%FF",
+  ] {
+    let url = try #require(URL(string: value))
+    #expect(!Mount.samePoint(url, url), "Unexpected mount URL \(value)")
+    #expect(throws: POSIXError.self) { try MountTable.contains(url) }
+  }
+}

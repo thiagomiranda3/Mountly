@@ -242,9 +242,10 @@ import Testing
       print("PASS mounted editor", kind.rawValue, "protected local copies", mode)
       return
     }
-    if env["MOUNTLY_DOCKER_DISK"] == "1" {
+    if let mode = env["MOUNTLY_DOCKER_DISK"], ["1", "interrupted"].contains(mode) {
       let peer = try ContainerPeer(env, kind: kind, scenario: "overlap")
-      try await peer.mountedWorkflow(reopen: env["MOUNTLY_DOCKER_REOPEN"] == "1")
+      try await peer.mountedWorkflow(
+        reopen: env["MOUNTLY_DOCKER_REOPEN"] == "1", interrupted: mode == "interrupted")
       return
     }
     if env["MOUNTLY_DOCKER_LATE"] == "1" {

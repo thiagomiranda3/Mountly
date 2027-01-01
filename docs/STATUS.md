@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC26 · Em desenvolvimento
 
+### Compilação 285
+
+**[M138 e M311 · Verificar o volume sem acessar o servidor](BUILD.md#visibilidade-e-navegação-pelo-finder).** Uma consulta de caminho ficou presa em `stat` antes de pedir a ejeção de um volume temporário. O macOS tentava decidir se podia retirar o prefixo `/private` do caminho. No ensaio com nomes ausentes, a comparação gerava uma requisição por volume nos seis protocolos. Depois da correção, foram zero nos seis. O Mountly compara caminhos locais válidos e consulta a tabela de montagens sem esperar pelo volume. Um caminho ambíguo não autoriza uma ejeção.
+
+Na execução com o Finder, a verificação durante uma listagem S3 bloqueada chegou à chamada de ejeção em 0,63 ms. O ensaio simulou um disco ocupado antes de iniciar a ferramenta e leu a pasta depois de liberar a resposta. O tempo de uma ejeção real ainda depende do macOS.
+
+**[Confirmação local da ejeção](BUILD.md#perda-de-resposta-ao-montar-e-ejetar).** Ao criar a pasta do disco, o mesmo caminho temporário podia mudar de grafia e impedir a gravação da confirmação local. O Mountly agora guarda o caminho usado para criar a pasta, exige a reserva original e mantém as verificações do dispositivo e do conteúdo. O disco de teste que revelou a falha foi reaberto sem rede. As três cópias de 4.194.441 bytes, os atributos e a confirmação de fechamento foram verificados.
+
+Os [seis protocolos no Docker](BUILD.md#disco-do-mac-e-edição-pelo-linux) passaram com uma interrupção simulada após a ejeção e antes da confirmação local. O segundo processo exigiu revisão e recusou ampliar o disco pendente. Após nova ejeção, conferiu o registro de fechamento. Também passaram os 950 testes Swift, a perda de resposta da montagem do disco de edição S3 e as verificações de visibilidade com o Finder e com o Thread Sanitizer.
+
 ### Compilação 284
 
 **[M310 · Salvar em um editor AppKit](BUILD.md#edição-em-um-processo-appkit).** Um editor em outro processo abriu o mesmo documento duas vezes, alterou o texto e executou salvamento automático, Salvar, exportação de cópia e Salvar Como. Um novo processo reabriu os documentos depois de remontar o volume. O texto e o atributo de cada revisão, inclusive das duas versões anteriores, corresponderam nos seis protocolos diretos com e sem proteção de exclusões.

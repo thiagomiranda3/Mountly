@@ -59,6 +59,10 @@ package actor EditSession {
     let device: dev_t
     let inode: ino_t
     let shadow: ShadowIntegrity?
+
+    func refers(to url: URL) -> Bool {
+      Mount.samePoint(URL(filePath: path, directoryHint: .isDirectory), url)
+    }
   }
   private var liveShadow: LiveShadow?
   private var checkedShadow: ShadowIntegrity.Identity?
@@ -107,7 +111,10 @@ package actor EditSession {
   // Recover only our own empty mount point left after a process exit.
   // A replacement directory or a symlink must never be reused.
   func reserveMount(_ point: URL) throws {
-    let path = point.standardizedFileURL.path
+    // Store the spelling used to create and mount the directory. A
+    // Foundation-standardized /private/var path may change after mkdir.
+    guard MountTable.localPath(point) != nil else { throw invalid }
+    let path = point.path
     var s = stat()
     // Preparing originals can take a long time. Reject changes since open.
     guard mount == nil, reservation == nil, try Self.priorPoint(in: directory) == checkedPoint,
@@ -117,7 +124,7 @@ package actor EditSession {
     }
     if mkdir(path, 0o700) != 0 {
       guard errno == EEXIST, let old = try Self.priorPoint(in: directory),
-        old.path == path, lstat(path, &s) == 0, s.st_dev == old.device, s.st_ino == old.inode,
+        old.refers(to: point), lstat(path, &s) == 0, s.st_dev == old.device, s.st_ino == old.inode,
         s.st_mode & S_IFMT == S_IFDIR, s.st_uid == geteuid(),
         try FileManager.default.contentsOfDirectory(atPath: path).isEmpty
       else {
@@ -144,7 +151,7 @@ package actor EditSession {
   // Once the helper may have written a sector the previous proof must
   // never be reinstated, even when mounting failed.
   func releaseUnstarted(_ point: URL) throws {
-    guard let claim = reservation, mount == nil, claim.path == point.standardizedFileURL.path,
+    guard let claim = reservation, mount == nil, claim.refers(to: point),
       try Self.priorPoint(in: directory) == claim, Self.matchesDirectory(claim),
       try ShadowIntegrity.identity(shadow) == checkedShadow
     else { throw ShadowIntegrity.damaged }
@@ -157,9 +164,9 @@ package actor EditSession {
 
   /// Called only after diskutil confirmed ejection, never on a mere unmount notification.
   package func sealAfterEjection(_ point: URL) throws {
-    guard let mount, mount.standardizedFileURL.path == point.standardizedFileURL.path,
-      let old = try Self.priorPoint(in: directory),
-      old.path == point.standardizedFileURL.path, old.shadow == .writing,
+    guard let mount, Mount.samePoint(mount, point),
+      let old = try Self.priorPoint(in: directory), old == reservation,
+      old.refers(to: point), old.shadow == .writing,
       let identity = try ShadowIntegrity.identity(shadow)
     else { throw invalid }
     try checkShadow()

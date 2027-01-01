@@ -8,15 +8,25 @@ import Testing
     private static let largeCount = (4 << 20) + 137
 
     private func useDisk(
-      _ bridge: Bridge, editing: Bool, run: (URL) async throws -> Void
+      _ bridge: Bridge, editing: Bool, interruptAfterEjection: Bool = false,
+      run: (URL) async throws -> Void
     ) async throws {
       let marker = base.appendingPathComponent("mount.in-progress")
       try Data().write(to: marker, options: .withoutOverwriting)
-      let point = try await Mount.attach(bridge)
-      func eject() async throws {
+      let point = try await Mount.attach(bridge, base: base.appending(path: "Volumes"))
+      func eject(interrupt: Bool = false) async throws {
         try await Mount.ejectImage(point, owner: bridge)
-        try await bridge.edits?.sealAfterEjection(point)
-        bridge.finishUnmount()
+        try #require(try !MountTable.contains(point))
+        if interrupt {
+          // The system ejected successfully. End this process with the
+          // original writing receipt and empty mount directory in place.
+          // The next client must not trust the previous closed proof.
+          try #require(bridge.edits != nil)
+          bridge.stop()
+        } else {
+          try await bridge.edits?.sealAfterEjection(point)
+          bridge.finishUnmount()
+        }
         try FileManager.default.removeItem(at: marker)
       }
       do {
@@ -32,10 +42,10 @@ import Testing
         try await eject()
         throw error
       }
-      try await eject()
+      try await eject(interrupt: interruptAfterEjection)
     }
 
-    func mountedWorkflow(reopen: Bool) async throws {
+    func mountedWorkflow(reopen: Bool, interrupted: Bool) async throws {
       let fm = FileManager.default
       let copy = "Ação 1.bin"
       let output = base.appendingPathComponent("saved.bin")
@@ -69,7 +79,12 @@ import Testing
         client, base: base.appendingPathComponent("disks"),
         journals: base.appendingPathComponent("journals"))
       let edits = try #require(bridge.edits)
-      try await useDisk(bridge, editing: true) { point in
+      if reopen && interrupted {
+        try #require(edits.drafts.needsReview)
+        await #expect(throws: Failure.self) { try await edits.requireClosedForExpansion() }
+      }
+      try await useDisk(bridge, editing: true, interruptAfterEjection: interrupted && !reopen) {
+        point in
         let item = point.appendingPathComponent(path)
         let submitted = point.appendingPathComponent("sent.bin")
         let source = point.appendingPathComponent(copy)
@@ -129,7 +144,11 @@ import Testing
           print("PASS system date verified on recovery copy")
         }
       }
-      if reopen { try #require(await client.statistics().requests == 0) }
+      if reopen {
+        try await edits.checkExpansionSeal()
+        try #require(await client.statistics().requests == 0)
+        if interrupted { print("PASS interrupted ejection, review and verified close") }
+      }
       print("PASS mounted workflow", profile.kind.rawValue, reopen ? "offline" : "online")
     }
   }

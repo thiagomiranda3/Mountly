@@ -705,6 +705,8 @@ def run(base, root, store, env):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
+            if mode == "visibility" and kind == "S3":
+                seed["Stalled/Check.txt"] = b"held"
         put_server(root, store, kind, seed)
     cmd = ["swift", "test", "--filter", "finderRoundTripLab"]
     if env.get("MOUNTLY_THREAD_SANITIZER") == "1":
@@ -921,6 +923,8 @@ def run(base, root, store, env):
                 "without-lock")})
         else:
             expected = {LEAF: b"Finder fixture"}
+            if mode == "visibility" and kind == "S3":
+                expected["Stalled/Check.txt"] = b"held"
         try:
             reservations = mode in ("actions", "return", "rename", "race", "copy", "companions") and kind != "S3"
             verify(kind, observed_server(root, store, kind), expected,

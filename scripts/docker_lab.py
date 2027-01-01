@@ -5,6 +5,7 @@ import argparse
 from contextlib import ExitStack, closing, contextmanager
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import shutil
@@ -455,13 +456,21 @@ def run_documents(remote, base, *, appkit=False):
           flush=True)
 
 
-def run_disks(remote, base):
+def require_disk_receipt(remote, base, state):
+    path = base / "disks" / remote.prefix.upper() / "mount-point.plist"
+    receipt = plistlib.loads(path.read_bytes())
+    expected = base / "Volumes" / ("MountlyLab-" + remote.prefix[:8])
+    require(Path(receipt["path"]) == expected and set(receipt["shadow"]) == {state},
+            f"Missing {state} receipt after {remote.kind} ejection")
+
+
+def run_disks(remote, base, *, interrupted=False):
     name = "overlap.bin"
     source = "Ação 1.bin"
     payload = bytes(range(256)) * 16384 + bytes(range(137))
     remote.write(name, b"A" * SIZE)
     remote.write(source, payload)
-    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DISK="1")
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DISK="interrupted" if interrupted else "1")
     log = base / "mounted.log"
     ready = base / "overlap.ready"
     # A timeout or interruption can occur before the Swift client creates
@@ -490,6 +499,7 @@ def run_disks(remote, base):
                 print(report[-1900:], flush=True)
     require(mac.returncode == 0, f"Mounted {remote.kind} client failed ({mac.returncode})")
     require(seen and f"workflow {remote.kind} online" in report, "Missing mounted conflict")
+    require_disk_receipt(remote, base, "writing" if interrupted else "closed")
     require(remote.read(name) == b"L" * SIZE, "The Linux version changed")
     require(remote.read(source) == payload and remote.read("sent.bin") == payload,
             "A mounted transfer changed bytes")
@@ -504,6 +514,11 @@ def run_disks(remote, base):
     require(second.returncode == 0 and f"workflow {remote.kind} offline" in second.stdout,
             "Missing offline reattachment")
     require(not (base / "mount.in-progress").exists(), "Incomplete ejection")
+    require_disk_receipt(remote, base, "closed")
+    if interrupted:
+        require("PASS interrupted ejection" in second.stdout, "Missed unconfirmed ejection")
+    require((base / "recovered.bin").read_bytes() == payload
+            and (base / "reopened.bin").read_bytes() == payload, "Disk recovery bytes changed")
     print("PASS", remote.kind, "local copy, upload, conflict, both versions, offline reattachment",
           flush=True)
 
@@ -638,7 +653,11 @@ def main():
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
     exclusive.add_argument("--observe-overwrite", action="store_true",
                            help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
+    parser.add_argument("--interrupt-after-eject", action="store_true",
+                        help="with --mounted, reopen after a lost ejection receipt")
     args = parser.parse_args()
+    if args.interrupt_after_eject and not args.mounted:
+        parser.error("--interrupt-after-eject requires --mounted")
     if (args.mounted or args.documents or args.appkit) and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
         os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test_resources.py"), "--",
                                   sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
@@ -683,7 +702,7 @@ def main():
                     run_documents(remote, workspace, appkit=args.appkit)
                     continue
                 if args.mounted:
-                    run_disks(remote, workspace)
+                    run_disks(remote, workspace, interrupted=args.interrupt_after_eject)
                     continue
                 with interruptions(remote, late=args.last_write or args.observe_overwrite) as port:
                     if args.last_write or args.observe_overwrite:

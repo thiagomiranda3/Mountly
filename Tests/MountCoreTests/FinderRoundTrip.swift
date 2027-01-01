@@ -207,6 +207,13 @@
               "PASS Finder visibility", kind.rawValue, hidden ? "hidden" : "visible", "initial",
               start.requests, "idle", idle.requests - start.requests, "select",
               selected.requests - idle.requests)
+            if hidden {
+              if kind == .s3 {
+                try await Self.blockedLookup(point, bridge: bridge)
+              } else {
+                try await Self.inspectVolume(point, bridge: bridge)
+              }
+            }
           }
         }
       }

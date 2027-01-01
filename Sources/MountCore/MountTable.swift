@@ -49,12 +49,30 @@ enum MountTable {
     return value
   }
 
+  /// Foundation's standardizedFileURL can call stat to decide whether
+  /// to drop /private. On an unresponsive volume that can stall the menu
+  /// or the check that precedes diskutil. Only accept unambiguous paths
+  /// here. Never traverse a symlink or resolve a parent component.
+  static func localPath(_ point: URL) -> String? {
+    guard point.isFileURL, point.user == nil, point.password == nil, point.port == nil,
+      point.query == nil, point.fragment == nil
+    else { return nil }
+    let host = point.host(percentEncoded: true) ?? ""
+    guard host.isEmpty || host.lowercased() == "localhost" else { return nil }
+    let path = point.path
+    guard path.hasPrefix("/"), path.utf8.count < MAXPATHLEN,
+      !path.utf8.contains(0),
+      !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+      var decoded = point.path(percentEncoded: true).removingPercentEncoding
+    else { return nil }
+    if decoded.count > 1 && decoded.hasSuffix("/") { decoded.removeLast() }
+    // URL.path can preserve escaped separators and NUL as literal text.
+    guard path.utf8.elementsEqual(decoded.utf8), !path.contains("//") else { return nil }
+    return comparable(path)
+  }
+
   static func volume(at point: URL) throws -> Volume? {
-    let path = point.standardizedFileURL.path
-    guard point.isFileURL, path.hasPrefix("/"), path.utf8.count < MAXPATHLEN else {
-      throw POSIXError(.EINVAL)
-    }
-    let expected = comparable(path)
+    guard let expected = localPath(point) else { throw POSIXError(.EINVAL) }
     var result: Volume?
     for fs in try entries() {
       let found = withUnsafeBytes(of: fs.f_mntonname) {

@@ -241,6 +241,28 @@ private func inventory(
     }
   }
 
+  @Test func mountReservationKeepsThePrivatePathAfterDirectoryCreation() async throws {
+    // Under /private/var, standardizedFileURL may use a shorter spelling
+    // once the mount point exists. A failed launch must still roll back.
+    let local = MountTable.comparable(URL.temporaryDirectory.path)
+    let base =
+      local.hasPrefix("/var/") || local.hasPrefix("/tmp/")
+      ? URL(filePath: "/private" + local, directoryHint: .isDirectory)
+      : URL.temporaryDirectory
+    let root = base.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let fixture = try EditReservation(root)
+    let bridge = try await fixture.open()
+    let session = try #require(bridge.edits)
+    try await session.reserveMount(fixture.point)
+    #expect(try Data(contentsOf: fixture.receipt) != fixture.proof)
+    try await session.releaseUnstarted(fixture.point)
+    #expect(try Data(contentsOf: fixture.receipt) == fixture.proof)
+    #expect(try Data(contentsOf: fixture.changes) == fixture.payload)
+    #expect(!FileManager.default.fileExists(atPath: fixture.point.path))
+    #expect(await fixture.client.statistics().requests == 0)
+  }
+
   @Test func mountReservationRestoresCheckedProofOnlyBeforeLaunch() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

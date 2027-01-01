@@ -99,8 +99,10 @@ extension Mount {
   }
 
   package static func samePoint(_ lhs: URL, _ rhs: URL) -> Bool {
-    MountTable.comparable(lhs.standardizedFileURL.path)
-      == MountTable.comparable(rhs.standardizedFileURL.path)
+    guard let left = MountTable.localPath(lhs), let right = MountTable.localPath(rhs) else {
+      return false
+    }
+    return left == right
   }
 
   package enum Presence: Sendable { case present, absent, replaced }

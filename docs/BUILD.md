@@ -931,6 +931,8 @@ scripts/smoke.sh pt-BR
 scripts/smoke.sh en
 ```
 
+O teste `mountReservationKeepsThePrivatePathAfterDirectoryCreation` cria uma pasta de montagem em um caminho temporário real. Ele verifica que a criação não altera a identidade da reserva e que recusar o lançamento restaura o registro anterior sem tocar nas edições.
+
 O primeiro comando usa discos de demonstração em exFAT e WebDAV. O teste simula a recusa de uma ferramenta antes de ela iniciar e descarta a resposta depois de uma montagem ou ejeção de verdade. Deve haver uma única execução de cada operação. A troca do identificador do volume precisa impedir a ejeção. Os ensaios com inventários incompletos e imagens ainda anexadas preservam os dados locais e o bloqueio da conexão.
 
 O segundo comando perde a confirmação ao reabrir uma imagem com edições do S3. Confira a linha `PASS editing image recovered using original URL, shadow and device`. Os testes de interface antecipam a ejeção pelo Finder enquanto o app confere o mesmo disco e entregam um aviso antigo após a remontagem. A outra conexão deve continuar disponível.
@@ -1096,6 +1098,7 @@ Este teste trabalha diretamente com o núcleo do Mountly. A suspensão é de um 
 .build-fixtures/bin/python scripts/docker_lab.py --mounted
 .build-fixtures/bin/python scripts/docker_lab.py --documents
 .build-fixtures/bin/python scripts/docker_lab.py --appkit
+.build-fixtures/bin/python scripts/docker_lab.py --mounted --interrupt-after-eject
 ```
 
 O primeiro comando verifica apenas S3. O segundo executa os seis protocolos. Para cada um, o Mac monta um disco local ejetável de leitura, copia `Ação 1.bin` para o Mac com `FileManager`, ejeta o disco e copia o arquivo de volta com outro nome em um disco de edição. O teste conserva etiquetas, um atributo extra e um recurso de 70.001 bytes na recuperação local. O Linux confere o conteúdo principal publicado. A automação usa as operações de arquivo do macOS. Os gestos na interface do Finder são [testados separadamente](#cópia-nativa-pelo-finder).
@@ -1107,6 +1110,8 @@ O terceiro comando monta os seis volumes de rede, um de cada vez. Uma gravação
 O quarto comando usa o [editor de teste](#edição-em-um-processo-appkit). Um contêiner Alpine lê a versão inicial, o novo texto e o atributo da revisão na pasta temporária. Outro grava no destino e uma nova leitura confirma a alteração antes de liberar o Mac. Após a ejeção, o Linux confere os originais, arquivos temporários e destinos. O verificador compara o texto e o AppleDouble exportados com os bytes recebidos pelo Linux.
 
 Somente em `--appkit`, o servidor WebDAV do rclone tem cache de diretórios de 1 ms. Com o cache zerado no rclone 1.76.1, renomeações sucessivas saturaram o núcleo do contêiner. Uma reprodução por HTTP, sem montagem, mediu mediana de 686 ms para listar a segunda pasta com o cache zerado e 1,22 ms com 1 ms de cache. As duas pontas usam o mesmo servidor HTTP e conferem os bytes após cada publicação. O Mountly mantém a mesma configuração.
+
+O quinto comando simula a interrupção do cliente depois que o macOS ejetou o disco de edição e antes de salvar a confirmação local. O processo termina com a pasta de montagem vazia e o estado de escrita em aberto. O cliente seguinte deve verificar a ausência do disco, exigir revisão, recusar a ampliação e reabrir os dados sem rede. Depois de ejetar normalmente, o teste confere o registro de fechamento, o conteúdo e os atributos dos arquivos exportados. Os dois clientes usam uma pasta temporária descartável.
 
 ### Concorrência durante o último comando
 
@@ -2336,6 +2341,8 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=visibility \
 ```
 
 Para incluir uma consulta pelo próprio Finder, acrescente `MOUNTLY_FINDER_NATIVE=1` ao ambiente. Esse modo opcional exige autorização prévia de Automação no processo de teste. Ele consulta apenas objetos do laboratório, mantém a área de transferência geral intacta e não envia atalhos de teclado. O Mountly distribuído não depende dessa autorização.
+
+Nas montagens ocultas, o teste também compara a raiz com os caminhos usados pelo macOS e com nomes ausentes. Verifique se a contagem de requisições da ponte permanece igual. No S3, o teste retém a resposta de uma listagem em outra pasta, verifica a identidade no ator principal e simula um disco ocupado antes de iniciar `diskutil`. A listagem precisa terminar ao ser liberada. O tempo mostrado em `PASS checked identity during blocked S3 listing` inclui as verificações do Mountly até a chamada da ferramenta. A ejeção real ocorre no fim do teste, depois de liberar a leitura.
 
 A saída mostra as requisições na montagem, durante 800 ms de espera e ao escolher o arquivo. A janela de tempo inclui a preparação inicial do volume pelo macOS. Em testes da janela de recuperação, prefira um volume oculto para medir pedidos adicionais da janela. Confira também a leitura de outro arquivo enquanto uma gravação aguarda resposta e a ausência de tráfego extra após o lote.
 
