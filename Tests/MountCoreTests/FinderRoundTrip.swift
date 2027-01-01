@@ -62,11 +62,13 @@
 
     static func mounted(
       _ p: Profile, root: URL, observe: (@Sendable (UploadEvent) -> Void)? = nil,
+      audit: FinderCopyAudit? = nil,
       test: (URL, Bridge) async throws -> Void
     ) async throws {
       let storage = try Storage(Account(p, secret: "test-only"))
       let failures = Mutex<[String]>([])
       let bridge = try Bridge(storage, journalRoot: root.appending(path: "journal")) { event in
+        audit?.observe(event)
         if let observe {
           observe(event)
           return
@@ -79,6 +81,17 @@
           .moveFailed(let error), .s3DeletionFailed(let error):
           failures.withLock { $0.append(event.path + " " + error) }
         default: break
+        }
+      }
+      if let audit {
+        bridge.testObserver.withLock {
+          $0 = Bridge.TestObserver(
+            response: { path, method, status, _, _ in
+              audit.response(path, method, status)
+            },
+            upload: { path, size in
+              audit.upload(path, size: size)
+            })
         }
       }
       let point = try await Mount.attach(bridge, base: root.appending(path: "Volumes"))
@@ -132,6 +145,9 @@
     }
 
     func exerciseCopies() async throws {
+      let manifest = try JSONDecoder().decode(
+        [String: [String: Int64]].self,
+        from: Data(contentsOf: root.appending(component: "CopySizes.json")))
       for (i, kind) in fixtureProviders.enumerated() {
         let next = fixtureProviders[(i + 1) % fixtureProviders.count]
         let from = try profile(kind, hidden: true, writable: false)
@@ -143,7 +159,11 @@
             path: "Download-" + kind.rawValue, directoryHint: .isDirectory)
           try await transfer(remote, to: download)
           print("PASS copied", kind.rawValue, "to Mac")
-          try await mounted(to) { destination, _ in
+          let sizes = try #require(manifest[next.rawValue])
+          try #require(sizes.count == 6)
+          let audit = FinderCopyAudit(expected: sizes)
+          defer { audit.check(next) }
+          try await Self.mounted(to, root: root, audit: audit) { destination, _ in
             try await transfer(
               root.appending(path: "Input", directoryHint: .isDirectory),
               to: destination.appending(path: "Upload", directoryHint: .isDirectory))

@@ -117,11 +117,14 @@ package final class Bridge: @unchecked Sendable {
     final class TestObserver: Sendable {
       typealias Read = @Sendable (Int64, Range<Int64>, Bool) -> Void
       typealias Response = @Sendable (String, String, Int, String, Int) -> Void
+      typealias Upload = @Sendable (String, Int64?) -> Void
       let read: Read?
       let response: Response?
-      init(read: Read? = nil, response: Response? = nil) {
+      let upload: Upload?
+      init(read: Read? = nil, response: Response? = nil, upload: Upload? = nil) {
         self.read = read
         self.response = response
+        self.upload = upload
       }
     }
     let testObserver = Mutex<TestObserver?>(nil)
@@ -582,6 +585,9 @@ package final class Bridge: @unchecked Sendable {
         case "UNLOCK":
           try await writes.unlock(io, path: path, headers: h, session: readSession)
         case "PUT":
+          #if DEBUG
+            testObserver.withLock { $0 }?.upload?(path, body.size)
+          #endif
           try await writes.put(
             io, path: path, headers: h, native: webDAVFS, session: readSession,
             conditions: conditions, body: body, expectsContinue: expectsContinue, attempt: &upload)

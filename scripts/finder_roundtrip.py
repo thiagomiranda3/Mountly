@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 import hashlib
 import io
+import json
 import os
 import random
 import zipfile
@@ -1186,6 +1187,16 @@ def run(base, root, store, env):
         put_disk(target / "Input", attachments)
     elif mode == "copy":
         put_disk(target / "Input", selection("Mac"))
+        # Known fixture lengths let the Swift test distinguish an initial
+        # zero-byte PUT from a completed selection, even on Finder errors.
+        sizes = {}
+        for i, kind in enumerate(DIRECT):
+            sizes[kind] = {
+                folder + "/" + name: len(body)
+                for folder, origin in (("Upload", "Mac"), ("Between", DIRECT[i - 1]))
+                for name, body in selection(origin).items() if not name.endswith("/")
+            }
+        (target / "CopySizes.json").write_text(json.dumps(sizes), encoding="utf-8")
     elif mode in ("return", "rename"):
         put_disk(target / "Original", tree())
         pages = root / "Finder-SFTP-pages"

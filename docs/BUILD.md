@@ -2564,6 +2564,12 @@ Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
 
+### Recibos da seleção original
+
+Nos modos `copy` e `interrupted-copy`, o laboratório de depuração tem uma referência independente para os tamanhos. Em `copy`, o Python grava um manifesto dos arquivos que gerou. O Swift compara a última confirmação de cada caminho com o manifesto mesmo se o Finder devolver um erro. A criação provisória só serve para um arquivo esperado de zero bytes. Uma nova gravação em andamento invalida o recibo anterior. Cada arquivo mantém até 12 eventos no teste, incluindo o tamanho declarado no PUT, o código de resposta da ponte e a contagem de bytes confirmada. A conferência do servidor depois da ejeção continua obrigatória.
+
+No caso interrompido, `COPY interrupted` mostra apenas a criação vazia antes do primeiro byte. Depois de uma gravação de 131.073 bytes de um total de 3.145.733, a ponte pode receber um PUT que declara exatamente 131.073 e responde com sucesso. O teste reconhece o prefixo porque conhece a origem. O volume comum não recebe o manifesto e não consulta a área de transferência para inferir o tamanho original.
+
 ### Atalhos em uma janela do Finder
 
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.

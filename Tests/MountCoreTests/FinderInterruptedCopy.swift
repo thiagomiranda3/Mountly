@@ -60,10 +60,14 @@
         let observe: @Sendable (UploadEvent) -> Void = { event in
           events.withLock { $0.append(event) }
         }
-        try await mounted(p, observe: observe) { point, _ in
+        var sizes = Dictionary(uniqueKeysWithValues: names.map { ($0, Int64(all.count)) })
+        sizes["Empty.bin"] = 0
+        let audit = FinderCopyAudit(expected: sizes)
+        try await Self.mounted(p, root: root, observe: observe, audit: audit) { point, _ in
           let empty = point.appending(path: "Empty.bin")
           try Data().write(to: empty, options: .withoutOverwriting)
           #expect(take("Empty.bin") == [.reserved])
+          #expect(audit.item("Empty.bin")?.complete == true)
           for name in names {
             let path = point.appending(path: name)
             let original = root.appending(path: name)
@@ -73,6 +77,13 @@
             try #require(receipt == all.prefix(count))
             #expect(
               take(name) == (count == 0 ? [.reserved] : [.reserved, .received(Int64(count))]))
+            let sample = try #require(audit.item(name))
+            #expect(!sample.complete)
+            if name != "Peer.bin" {
+              print(
+                "COPY interrupted", kind.rawValue, count, "of", all.count,
+                sample.history.joined(separator: ", "))
+            }
             let stale = name == "Peer.bin"
             if stale { try remote.call(p.url(name), upload: peer) }
             let expected = stale ? data : receipt
@@ -87,6 +98,7 @@
               let mayReplace = kind.web && !stale
               let outcomes = take(name)
               #expect((status == 0) == mayReplace)
+              #expect(audit.item(name)?.complete == mayReplace)
               if mayReplace {
                 #expect(outcomes == [.retained(name), .reserved, .received(Int64(all.count))])
               } else {
@@ -249,7 +261,7 @@
       #expect(try !Journal.hasPending(p.id, base: root.appending(path: "journal")))
     }
 
-    private enum Receipt: Equatable {
+    enum Receipt: Sendable, Equatable {
       case reserved
       case received(Int64)
       case retained(String)

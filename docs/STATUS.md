@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Recibos das cópias do Finder
+
+**[M311 · Isolar um destino incompleto](BUILD.md#recibos-da-seleção-original).** O histórico da [compilação 262](#compilação-262) atribuía a interrupção ao auxiliar de cópia. O comando do Finder devolveu o código `-8003` em 31 de dezembro, por volta das 17h09 no horário de Brasília. O registro da operação e os eventos do sistema disponíveis no intervalo não confirmam que um processo tenha encerrado. A causa continua aberta.
+
+O erro não reapareceu nos 18 trajetos com o Finder e atraso de 11 segundos no FTPS implícito. Os recibos dos 36 arquivos enviados corresponderam a 37.748.932 bytes. Nos seis protocolos, a interrupção controlada antes do primeiro byte deixou só uma criação vazia. Ao interromper depois de 131.073 bytes, o macOS informou exatamente esse comprimento no segundo envio. O arquivo selecionado tinha 3.145.733 bytes. No trajeto completo pelo Finder, o FTPS implícito recebeu os dados por uma requisição em blocos, sem tamanho total antecipado. O novo ensaio confere os recibos contra a seleção gerada no laboratório e compara os dados no servidor após a ejeção.
+
 ### Compilação 314
 
 **[M311 · Recuperar um envio SFTP pelo aviso depois de ejetar](BUILD.md#recuperar-uma-gravação-interrompida-pelo-aviso).** O macOS devolveu sucesso ao copiar 3.145.752 bytes para a montagem. O servidor SFTP de teste tinha fechado a conexão depois de gravar 32 bytes no temporário. No destino ficou a criação vazia do Finder. O aviso mostrava a mensagem técnica em inglês mesmo com o menu em português. Agora explica que o envio ficou sem confirmação e o destino pode estar vazio ou incompleto. Os erros de autenticação e identidade SSH mantêm suas orientações próprias.
@@ -548,7 +554,7 @@ Para reconhecer uma reserva, a montagem de rede exige um arquivo vazio e uma ide
 
 O laboratório usa o Finder e `FileManager` para copiar uma pasta, ejetar, remontar com um novo perfil de leitura e trazer a pasta de volta. Compara separadamente a origem, o servidor e o destino. Inclui nomes reservados simulados, arquivo vazio, pasta vazia, pacote e símbolos. Também exercita as duas formas observadas do registro de progresso do Finder, com 288 e 416 bytes no atributo de origem. O reconhecimento exige a estrutura completa de controle e um recurso vazio.
 
-Em uma repetição pelo Finder, o macOS registrou `dsHelperCrashedErr` com erro `-8003` no auxiliar de cópia. A conferência detectou a interrupção. A origem continuou íntegra e o destino no FTPS implícito continha apenas a criação vazia do arquivo de 3.145.733 bytes. A causa do encerramento permanece desconhecida. As repetições com registro das operações e com atraso não reproduziram esse erro. Se o Finder interromper a cópia antes de enviar os dados, preserve o original e confira o destino antes de tentar novamente.
+Em uma repetição pelo Finder, o comando de cópia devolveu o erro `-8003`. O registro disponível não identifica a falha de um processo específico. A conferência detectou a interrupção. A origem continuou íntegra e o destino no FTPS implícito continha apenas a criação vazia do arquivo de 3.145.733 bytes. A causa da interrupção permanece desconhecida. As repetições com registro das operações e com atraso não reproduziram esse erro. Se o Finder interromper a cópia antes de enviar os dados, preserve o original e confira o destino antes de tentar novamente.
 
 Um atraso superior a dez segundos reproduziu outro problema. O Mountly tratava uma tentativa de recriação como exclusão do usuário. Agora, enquanto o Finder atualiza o registro de progresso de uma pasta recém-criada na mesma seleção, a proteção continua a recusar a remoção da reserva sem disparar um alerta indevido. A exceção exige a mesma pasta de destino, sessão e versão vazia, duas aberturas prévias e progresso nos últimos dez segundos. Expira em um minuto. A abertura e a gravação continuam verificando o estado do arquivo. Os 18 trajetos passaram com uma pausa de onze segundos no servidor FTPS implícito. A conferência depois da ejeção também passou nos seis serviços.
 
