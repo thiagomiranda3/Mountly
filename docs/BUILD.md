@@ -1794,12 +1794,18 @@ O ensaio usa as chamadas normais de arquivo de outro processo. As janelas do Uti
 ```sh
 swift test --filter 'editSearch|editBatch|pendingAttributes|searchFilter|offlineIndexSearch'
 lab=.build-fixtures/bin/python
+MOUNTLY_HFS_CLOCK=1 "$lab" scripts/test_resources.py -- swift test --no-parallel --filter 'hfsCatalogDate|hfsMountedDates'
+"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048
 "$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --configuration debug --mount --edit-search --count 2048 --distinct-dates
 "$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000 --repeat 3
 "$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --mount --edit-search --count 100000 --distinct-dates
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py pt-BR
 MOUNTLY_EDIT_SMOKE=1 "$lab" scripts/network_benchmark.py en
 ```
+
+O teste `hfsMountedDatesMatchTheOfflinePreview` monta uma imagem HFSX com 140 originais disponíveis offline. Ele compara as datas do catálogo com as de `lstat`, grava uma edição de mesmo tamanho, ejeta, remonta e confere os bytes de cada arquivo e de cada original. A prévia e a comparação integral devem concordar antes e depois. Os casos incluem a ausência de data, segundos anteriores a 1970, frações de segundo e o limite superior de datas do HFSX.
+
+Sem `--distinct-dates`, o servidor da busca omite `LastModified`. O ensaio encerra o serviço ao completar a listagem e cria um rascunho. Exija um único candidato, `São Paulo/Revisão.txt`, e zero leituras de conteúdo. Em depuração, uma segunda edição registrada preserva tamanho e data e precisa continuar visível.
 
 Para conferir a última página de uma busca por tipo em um catálogo de um milhão de objetos, execute `"$lab" scripts/test_resources.py -- "$lab" scripts/large_catalog.py --count 1000000`. A linha `FILTERED_INDEX` separa o tempo de busca no índice pronto da construção inicial. O teste também exige zero pedidos e zero bytes adicionais nas buscas, incluindo na pasta atual. Os ensaios em português e inglês usam nomes fictícios e geram prévias nas larguras de 335 e 368 pontos.
 

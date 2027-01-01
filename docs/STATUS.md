@@ -8,7 +8,13 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC29 · Em desenvolvimento
+## RC29 · Em validação
+
+### Compilação 292
+
+**[M315 · Datas ausentes na revisão offline](BUILD.md#busca-no-disco-de-edição).** No Mac de teste, o HFSX expôs como zero todas as datas anteriores a 1970. A comparação agora usa o mesmo segundo que o sistema de arquivos apresenta. O catálogo, as datas originais e as revisões já gravadas permanecem intactos.
+
+Em 1º de janeiro, o catálogo S3 sem `LastModified` apresentou apenas o rascunho criado depois da montagem. A prévia com 100 mil entradas levou 0,57 s em depuração, sem ler o conteúdo remoto. O teste também detectou a edição registrada com o mesmo tamanho e a mesma data. Num ensaio separado, o disco continha 140 arquivos com conteúdo conhecido e 14 datas de referência. Após editar um deles, ejetar e remontar, a prévia e a comparação completa apontaram somente a edição. A conferência dos originais e de todos os arquivos montados passou sem acesso ao servidor.
 
 ### Compilação 291
 
@@ -22,7 +28,9 @@ O ensaio de 32 GiB testou falta de espaço, cancelamento, envio pendente, altera
 
 O ensaio SFTP em português e inglês incluiu cancelamento, confirmação, nova consulta ao formato e reabertura com o servidor desligado. A configuração não mudou e a comparação completa separou o rascunho da edição já publicada. O ensaio fornece as respostas ao diálogo no próprio processo de teste.
 
-## RC28 · Em validação
+## RC28 · Substituída durante a validação
+
+A prévia offline marcou indevidamente 100 mil entradas S3 como edições num catálogo sem datas. A falha também ocorreu com 1.024 entradas. A RC28 não foi distribuída. A [compilação 292](#compilação-292) corrige a comparação.
 
 ### Compilação 290
 

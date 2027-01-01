@@ -18,6 +18,7 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     storage, base: scratch.appending(path: "disks"), journals: scratch.appending(path: "logs"))
   let session = try #require(disk.edits)
   let point = try await Mount.attach(disk, base: scratch.appending(path: "volumes"))
+  var failure: Error?
   do {
     storage.resetSession()
     let before = await storage.statistics()
@@ -67,7 +68,9 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     let preview = try await session.previewChanges()
     let reviewTime = ContinuousClock.now - reviewStart
     let sampled = try ProcessSample()
-    try #require(preview.map(\.path) == [hit.path])
+    let rows = preview.count
+    try #require(rows == 1)
+    try #require(preview[0].path == hit.path)
     #expect(
       preview[0].isNew && preview[0].reviewedContent == nil && preview[0].reviewedAttributes == nil)
     print(
@@ -86,11 +89,12 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
       "peak_rss_delta", end.peak - baseline.peak, "requests", after.requests - before.requests,
       "bytes", after.bytes - before.bytes)
     print("PASS offline edit search", count)
-  } catch { Issue.record(error) }
+  } catch { failure = error }
   try await Mount.ejectImage(point, owner: disk)
   try await session.sealAfterEjection(point)
   disk.stop()
   try fm.removeItem(at: scratch)
+  if let failure { throw failure }
 }
 
 #if DEBUG
@@ -125,7 +129,9 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     let start = ContinuousClock.now
     let reference = try await session.review(metadataOnly: true)
     print("EDIT_REVIEW metadata", ContinuousClock.now - start, "candidates", reference.count)
-    try #require(reference.map(\.path) == [path])
+    let rows = reference.count
+    try #require(rows == 1)
+    try #require(reference[0].path == path)
     let gate = StalledIO()
     defer { gate.release() }
     let (entered, signal) = AsyncStream<Void>.makeStream()

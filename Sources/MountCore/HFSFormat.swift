@@ -98,12 +98,15 @@ struct HFSTree {
   }
 }
 
-/// On-disk fields for HFSX version 5 with kHFSBinaryCompare. Only immutable
-/// volumes use this layout. No bitmap or B-tree is ever edited in place.
+/// On-disk fields for HFSX version 5 with kHFSBinaryCompare. We build an
+/// immutable base image. The filesystem driver owns edits in the overlay.
 enum HFSFormat {
   static let block = 32768
   private static let epoch = 2_082_844_800
-  static func unixTime(_ date: Date) -> Int { stamp(date) - epoch }
+  // macOS reports pre-1970 HFS+ dates (including missing remote dates)
+  // as time_t zero. Match stat/getattrlistbulk when comparing the base
+  // image, without changing catalog bytes or saved remote timestamps.
+  static func unixTime(_ date: Date) -> Int { max(0, stamp(date) - epoch) }
   static func stamp(_ date: Date) -> Int {
     // HFS+ counts whole seconds since the start of 1904.
     let seconds = date.timeIntervalSince1970
