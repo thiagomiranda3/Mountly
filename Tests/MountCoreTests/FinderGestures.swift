@@ -128,6 +128,12 @@
         bucket.protectFinderDeletes = true
         ssh.protectFinderDeletes = false
       }
+      if options["MOUNTLY_GESTURE_EXTRA"] == "move-errors" {
+        bucket.protectFinderDeletes = true
+        ssh.protectFinderDeletes = true
+        try await moveErrorGestures(bucket, ssh, control: control)
+        return
+      }
       if options["MOUNTLY_GESTURE_EXTRA"] == "retry" {
         bucket.protectFinderDeletes = true
         try await retryGestures(bucket, control: control)

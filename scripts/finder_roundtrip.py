@@ -944,6 +944,44 @@ def gesture_conflicts(target, root, store, env):
     print("PASS Finder conflict choices, original revisions, retained copy and move")
 
 
+def check_gesture_versions(store, name, revisions):
+    key = "Finder-S3/" + name
+    history = store.list_object_versions(Bucket=BUCKET, Prefix=key)
+    check(not history["IsTruncated"] and not history.get("DeleteMarkers"), f"Unexpected deletion of {name}")
+    prior = [store.get_object(Bucket=BUCKET, Key=key, VersionId=entry["VersionId"])["Body"].read()
+             for entry in history.get("Versions", []) if entry["Key"] == key]
+    check(Counter(prior) == Counter(revisions), f"Lost or unexpected history of {name}")
+
+
+def gesture_move_errors(target, root, store, env):
+    local = target / "Volumes"
+    late = b"Mac" + bytes(range(256)) * 12288
+    cross = b"SFTP" + bytes(reversed(range(256))) * 12288
+    guard = b"Guard" + bytes(range(256)) * 4096
+    peers = {"Late.bin": b"another Mac", "Cross.bin": b"another client"}
+    source = {"Controle-SFTP.txt": b"SFTP", "Guard.bin": guard, "Cross.bin": cross}
+    bucket = {"Controle-S3.txt": b"S3"}
+    put_disk(target / "Peers", peers)
+    put_disk(local, {"Late.bin": late})
+    put_server(root, store, "S3", bucket)
+    put_server(root, store, "SFTP", source)
+    launch_gestures(target, env,
+                    "Move Guard.bin from SFTP to Volumes, Late.bin from Volumes to S3, "
+                    "and Cross.bin from SFTP to S3. Close any errors without retrying.")
+    for name, data in (("Late.bin", late), ("Cross.bin", cross)):
+        rescue = target / ("Recovered-" + name)
+        check(not rescue.is_symlink() and rescue.is_file() and rescue.read_bytes() == data,
+              f"Recovered edit differs for {name}")
+        check_gesture_versions(store, name, [b"", peers[name]])
+    verify("SFTP", observed_server(root, store, "SFTP"), source)
+    verify("S3", observed_server(root, store, "S3"), {**bucket, **peers})
+    kept = {"Guard.bin": guard}
+    if (local / "Late.bin").exists():
+        kept["Late.bin"] = late
+    verify_gesture_local(local, kept)
+    print("PASS failed moves, protected SFTP originals, S3 peers and verified exports. Mac kept", sorted(kept))
+
+
 def gesture_retry(target, root, store, env):
     local = target / "Volumes"
     sources = {name + ".bin": bytes([n]) * 3_145_733
@@ -969,12 +1007,7 @@ def gesture_retry(target, root, store, env):
     verify("S3 retry", rows, expected)
     for name, revisions in {"Before.bin": [b""],
                             "Peer.bin": [b"", sources["Peer.bin"][:131073], b"another Mac"]}.items():
-        key = "Finder-S3/" + name
-        history = store.list_object_versions(Bucket=BUCKET, Prefix=key)
-        check(not history["IsTruncated"] and not history.get("DeleteMarkers"), f"Unexpected deletion of {name}")
-        prior = [store.get_object(Bucket=BUCKET, Key=key, VersionId=entry["VersionId"])["Body"].read()
-                 for entry in history.get("Versions", []) if entry["Key"] == key]
-        check(Counter(prior) == Counter(revisions), f"Lost or unexpected retry history of {name}")
+        check_gesture_versions(store, name, revisions)
     print("PASS retry after interruption, retained prefix, rejected stale Replace and peer history")
 
 
@@ -984,6 +1017,8 @@ def run_gestures(target, root, store, env):
     extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
     local = target / "Volumes"
     local.mkdir(mode=0o700)
+    if extra == "move-errors":
+        return gesture_move_errors(target, root, store, env)
     if extra == "retry":
         return gesture_retry(target, root, store, env)
     if extra == "outbound":

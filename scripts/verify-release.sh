@@ -346,7 +346,7 @@ MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtu
 echo "Finder spelling, directory search and page boundaries on SFTP"
 MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=spellings "$python" scripts/fixtures.py
 echo "Finder gesture controls without keyboard, clipboard or visible windows"
-for scenario in selection duplicate conflicts same-folder outbound retry; do
+for scenario in selection duplicate conflicts same-folder outbound retry move-errors; do
     MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=gestures MOUNTLY_FINDER_GUARD=1 \
         MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 MOUNTLY_GESTURE_EXTRA="$scenario" \
         "$python" scripts/fixtures.py

@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.32
+# Mountly 1.0.0-rc.33
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,17 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC32 · Em desenvolvimento
+## RC33 · Em desenvolvimento
+
+### Compilação 305
+
+**[M309 · Falha no fim de um movimento entre discos](BUILD.md#atalhos-em-uma-janela-do-finder).** Usamos ⌘C e ⌥⌘V no Finder com arquivos de teste. Ao mover do SFTP protegido para o Mac, o Finder avisou que copiou sem apagar o original. Os dois arquivos permaneceram íntegros.
+
+Outro cliente gravou no S3 enquanto o Mac enviava um arquivo local de 3.145.731 bytes. O Finder retirou a origem sem exibir erro e mostrou os 11 bytes do outro cliente no destino. No movimento do SFTP para o S3, o Finder avisou sobre a exclusão bloqueada, mas indicou que a cópia tinha ocorrido. O S3 continha os 14 bytes da outra versão. O original de 3.145.732 bytes permaneceu no SFTP.
+
+O Mountly sinalizou as duas falhas de gravação. Depois de ejetar ambos os volumes, exportamos as pendências e comparamos os 6.291.463 bytes com os arquivos de entrada. Conferimos também o histórico de cada chave. O controle com `FileManager` reproduziu os resultados sem abrir janelas.
+
+## RC32 · Em validação
 
 ### Compilação 304
 

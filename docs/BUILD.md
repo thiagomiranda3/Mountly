@@ -2569,7 +2569,7 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
 
 ```sh
-for caso in selection duplicate conflicts same-folder outbound retry; do
+for caso in selection duplicate conflicts same-folder outbound retry move-errors; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
     MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
     MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
@@ -2594,6 +2594,7 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 | `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
 | `same-folder` | No S3 e no SFTP, selecione `Colar.bin`, use ⌘C e ⌘V na própria pasta e depois duplique `Duplicar.bin` com ⌘D. Deixe o Finder escolher os nomes. |
 | `outbound` | Em cada volume, mova `Export-…` para a pasta local `Volta` com ⌘C e ⌥⌘V. Mova `Switch-…` para o outro volume com os mesmos atalhos. Ainda na pasta que recebeu o arquivo, use ⌘C nele e ⌘V em `Volta`. |
+| `move-errors` | Use ⌘C e ⌥⌘V para mover `Guard.bin` do SFTP para a pasta local `Volumes`, `Late.bin` dessa pasta para o S3 e `Cross.bin` do SFTP para o S3. Feche os avisos sem tentar de novo. O SFTP protege os originais. Outro cliente grava no S3 durante os dois envios. Ao final, o laboratório confere o histórico, os dois originais remotos, a cópia de `Guard.bin` no Mac e os arquivos exportados do diário após a ejeção. Se o Mac conservar `Late.bin`, confere também os bytes dessa origem. |
 | `retry` | O ensaio interrompe um processo antes do primeiro byte de `Before.bin` e depois de 131.073 bytes de `Prefix.bin` e `Peer.bin`. Cole `Before.bin` no S3 e interrompa. Cole outra vez e escolha **Manter Ambos**. Cole `Prefix.bin` e escolha **Substituir**. Para `Peer.bin`, siga a etapa abaixo antes de responder. |
 | vazio | Faça o percurso do arquivo único, sem duplicar. |
 
