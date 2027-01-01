@@ -55,6 +55,8 @@ Em um disco de edição, a cópia entra no disco local. O envio ao servidor segu
 
 No volume de rede, o macOS pode interromper e reabrir a leitura de um arquivo ou de seus atributos. Se pedir o restante usando apenas a data, o Mountly precisa reler o arquivo no servidor para confirmar que a parte já recebida pertence à mesma versão. Isso pode aumentar o tráfego durante a cópia.
 
+No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra pasta do volume. O Mountly acompanha as novas [reservas vazias](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) quando confirma a mudança pelo Finder neste Mac. No S3, o Mountly não move pastas inteiras.
+
 **Se o nome já existir**, o Finder pode tentar apagar o destino antes de substituir. No S3 com histórico e no WebDAV, a [proteção de exclusão](#proteger-exclusões-de-rede-pelo-finder) exige que a versão anterior seja preservada. Em FTP, FTPS e SFTP, essa proteção bloqueia o pedido de apagar. Escolha **Manter Ambos** quando disponível ou use outro nome para a cópia. Para duplicar na mesma pasta, selecione o arquivo e pressione ⌘D.
 
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver o motivo. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.

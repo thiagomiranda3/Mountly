@@ -71,13 +71,25 @@
       return result
     }
 
-    private func renameDocument(_ file: URL, name: String) async throws -> URL {
+    func renameFinderItem(_ file: URL, name: String) async throws -> URL {
       if await FinderCommands.enabled {
         return try await FinderCommands.rename(file, to: name, under: root)
       }
       let result = file.deletingLastPathComponent().appending(
-        path: name, directoryHint: .notDirectory)
+        path: name, directoryHint: file.hasDirectoryPath ? .isDirectory : .notDirectory)
       try FileManager.default.moveItem(at: file, to: result)
+      return result
+    }
+
+    @discardableResult func moveFinderItem(_ file: URL, into folder: URL) async throws -> URL {
+      let result = folder.appending(
+        path: file.lastPathComponent,
+        directoryHint: file.hasDirectoryPath ? .isDirectory : .notDirectory)
+      if await FinderCommands.enabled {
+        try await FinderCommands.move(file, to: folder, under: root)
+      } else {
+        try FileManager.default.moveItem(at: file, to: result)
+      }
       return result
     }
 
@@ -98,16 +110,11 @@
           for item in [source, first, second] {
             try #require(try Data(contentsOf: item) == body)
           }
-          let named = try await renameDocument(first, name: "Relatório d'hoje \"2\".txt")
+          let named = try await renameFinderItem(first, name: "Relatório d'hoje \"2\".txt")
           try #require(try Data(contentsOf: named) == body)
-          let moved = archive.appending(path: named.lastPathComponent, directoryHint: .notDirectory)
-          if await FinderCommands.enabled {
-            try await FinderCommands.move(named, to: archive, under: root)
-          } else {
-            try FileManager.default.moveItem(at: named, to: moved)
-          }
+          let moved = try await moveFinderItem(named, into: archive)
           try #require(try Data(contentsOf: moved) == body)
-          let other = try await renameDocument(second, name: "Outra cópia.txt")
+          let other = try await renameFinderItem(second, name: "Outra cópia.txt")
           try #require(try Data(contentsOf: other) == body)
           try #require(try Data(contentsOf: source) == body)
           print("PASS Finder duplicate twice, rename and move", kind.rawValue)

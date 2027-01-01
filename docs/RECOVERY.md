@@ -23,6 +23,8 @@ Nas montagens de rede por SFTP, FTP, FTPS e WebDAV, uma gravação pode deslocar
 
 Desde a compilação 262, a listagem de rede do Mountly omite as novas reservas que ainda estejam vazias e cuja origem o Mac confirme na mesma conta, servidor e pasta. Isso evita incluí-las na cópia de uma pasta ou de um pacote. Elas permanecem no servidor. Outro cliente pode exibi-las, inclusive o Mountly em outro Mac. Uma reserva com conteúdo, uma versão anterior e um arquivo cujo nome só se parece com o de uma reserva continuam na listagem. Confira os dados antes de retirar qualquer um desses arquivos. O nome sozinho não prova que sejam descartáveis.
 
+A partir da compilação 280, as novas reservas podem acompanhar a pasta e as subpastas quando o Finder confirmar a mudança pelo Mountly neste Mac. O histórico local guarda até 512 identificadores de origem e destino. Quando o histórico se renova, fica indisponível ou uma pasta é movida por outro cliente, arquivos de reserva podem voltar a aparecer. Essa identificação só afeta a visualização e a cópia pelo volume de rede. O Mountly nunca a usa para remover arquivos.
+
 ### Gravação interrompida no editor
 
 Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arquivo intermediário reconhecido pelo Mountly, o painel também mostra **Arquivo temporário** e o caminho de trabalho. A edição recebida fica disponível para salvar fora do volume. Confira o conteúdo do arquivo local, do documento e de qualquer temporário no servidor. Evite excluir um deles até identificar a versão que quer manter.

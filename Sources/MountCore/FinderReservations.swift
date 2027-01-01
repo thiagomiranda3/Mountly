@@ -9,16 +9,17 @@ struct FinderReservations: Sendable {
   static let attribute = "io.github.thiagomiranda3.Mountly.finder-reservations-v1"
   private let root: URL
   private let destination: String
+  private let volume: Data
 
   init(profile: Profile, root: URL) {
     self.root = root
     destination = EditSession.diskTarget(profile) + (profile.allowPlain ? "/plain" : "/secure")
+    volume = Data(SHA256.hash(data: Data(destination.utf8)))
   }
 
-  private func key(create: Bool) -> SymmetricKey? {
+  private func key(_ directory: CacheDirectory, create: Bool) -> SymmetricKey? {
     // Keep this display hint outside the queue's contents. The updater
     // correctly blocks on every unknown file in the journal directory.
-    guard let directory = CacheDirectory(root) else { return nil }
     return withExtendedLifetime(directory) {
       var data = Data(count: 32)
       func read() -> (Int, Int32) {
@@ -41,15 +42,37 @@ struct FinderReservations: Sendable {
     }
   }
 
-  private func tag(_ id: UUID, directory: String, key: SymmetricKey) -> Data {
+  private func legacy(_ id: UUID, directory: String, key: SymmetricKey) -> Data {
     let message = ["Mountly/Finder/empty/1", destination, directory, id.uuidString]
       .joined(separator: "\0")
     return Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: key))
   }
 
+  private func tag(_ id: UUID, folder: Data, key: SymmetricKey) -> Data {
+    let message = Data("Mountly/Finder/empty/2\0".utf8) + folder + Data(id.uuidString.utf8)
+    return Data(HMAC<SHA256>.authenticationCode(for: message, using: key))
+  }
+
+  private func context(_ path: String, create: Bool) -> (SymmetricKey, Data)? {
+    guard let base = CacheDirectory(root) else { return nil }
+    return withExtendedLifetime(base) {
+      guard let key = key(base, create: create),
+        let folders = FinderReservationFolders.load(base.fd, key: key)
+      else { return nil }
+      return (key, folders.identity(path, on: volume))
+    }
+  }
+
   func issue(_ id: UUID, directory: String) -> Data? {
-    guard let key = key(create: true) else { return nil }
-    return tag(id, directory: directory, key: key)
+    guard let (key, folder) = context(directory, create: true) else { return nil }
+    return tag(id, folder: folder, key: key)
+  }
+
+  func relocated(_ path: String, to target: String) {
+    guard let base = CacheDirectory(root), let key = key(base, create: false) else { return }
+    withExtendedLifetime(base) {
+      FinderReservationFolders.record(path, to: target, on: volume, fd: base.fd, key: key)
+    }
   }
 
   static func name(_ id: UUID, proof: Data?) -> String {
@@ -67,7 +90,9 @@ struct FinderReservations: Sendable {
   /// A nil map means there are no verified placeholders. Do not allocate
   /// offsets for a user file that merely looks like one of our reservations.
   func offsets(_ items: [Entry], in directory: String) -> [Int]? {
-    guard let first = items.firstIndex(where: candidate), let key = key(create: false) else {
+    guard let first = items.firstIndex(where: candidate),
+      let (key, folder) = context(directory, create: false)
+    else {
       return nil
     }
     var positions: [Int]?
@@ -77,8 +102,9 @@ struct FinderReservations: Sendable {
         let id = UUID(
           uuidString: String(
             decoding: entry.name.utf8.dropFirst(Self.prefix.utf8.count).prefix(36), as: UTF8.self)),
-        entry.name.utf8.elementsEqual(
-          Self.name(id, proof: tag(id, directory: directory, key: key)).utf8)
+        entry.name.utf8.elementsEqual(Self.name(id, proof: tag(id, folder: folder, key: key)).utf8)
+          || entry.name.utf8.elementsEqual(
+            Self.name(id, proof: legacy(id, directory: directory, key: key)).utf8)
       {
         if positions == nil {
           var visible = [Int]()

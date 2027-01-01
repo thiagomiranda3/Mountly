@@ -60,7 +60,8 @@
         """, "copybeside", [item], under: root)
       let name = try #require(reply.stringValue)
       try #require(validComponent(name) && !name.contains(":") && name != item.lastPathComponent)
-      return item.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
+      return item.deletingLastPathComponent().appending(
+        path: name, directoryHint: item.hasDirectoryPath ? .isDirectory : .notDirectory)
     }
 
     static func rename(_ item: URL, to name: String, under root: URL) throws -> URL {
@@ -74,7 +75,8 @@
         end renameItem
         """, "renameitem", [item], under: root, leaf: name)
       try #require(reply.booleanValue)
-      return item.deletingLastPathComponent().appending(path: name, directoryHint: .notDirectory)
+      return item.deletingLastPathComponent().appending(
+        path: name, directoryHint: item.hasDirectoryPath ? .isDirectory : .notDirectory)
     }
 
     static func move(_ item: URL, to folder: URL, under root: URL) throws {

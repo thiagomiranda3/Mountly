@@ -733,6 +733,24 @@ final class Remote {
     guard received.duration(to: .now) < .milliseconds(250) else { throw changed }
   }
 
+  /// One fresh parent listing for a rename, two for a change of parent.
+  /// Never walk the subtree or retry an ambiguous MOVE.
+  func confirmDirectoryMove(_ source: String, to target: String, check: () throws -> Void) throws {
+    try check()
+    let origin = parent(source)
+    let destination = parent(target)
+    let entries = try list(destination)
+    try check()
+    let prior = try origin.utf8.elementsEqual(destination.utf8) ? entries : list(origin)
+    try check()
+    guard let leaf = target.remoteName, let old = source.remoteName,
+      entries.contains(where: { $0.directory && $0.name.utf8.elementsEqual(leaf.utf8) }),
+      !prior.contains(where: { $0.name == old })
+    else {
+      throw Failure(L("Não foi possível confirmar a mudança da pasta. Confira os dois caminhos."), 502)
+    }
+  }
+
   @discardableResult func move(
     _ source: String, _ dest: String, entry: Entry, preserving saved: Entry? = nil,
     editor: EditorSignal? = nil, moveContext: (root: URL, session: Storage.ReadSession)? = nil, check: () throws -> Void = {}

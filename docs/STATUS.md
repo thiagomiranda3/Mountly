@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 280
+
+**[M309 · Pastas renomeadas](BUILD.md#reservas-depois-de-renomear-uma-pasta).** Ao trazer uma pasta de volta ao Mac depois de renomeá-la, o Finder copiava também reservas internas vazias de SFTP, FTP, FTPS explícito e implícito e WebDAV. O Mountly passa a reconhecer as novas reservas após a mudança de nome ou de pasta confirmada pelo servidor. Nenhum arquivo é apagado para isso.
+
+A cópia pelo Finder e pelo FileManager, seguida de renomeação, mudança de pasta, ejeção e nova montagem, manteve os arquivos ocultos do usuário, os arquivos vazios e o pacote RTFD. No S3, a verificação usou apenas cópia, pois o Mountly continua recusando a movimentação de pastas inteiras nesse serviço.
+
+O registro local cabe em 32 KiB mais 32 bytes de verificação. Com o registro cheio, mil emissões levaram 361 ms na primeira implementação e entre 60 e 65 ms em três repetições com a busca ordenada. Sem histórico, as três repetições levaram de 31 a 35 ms. O teste em compilação de depuração mede só a preparação local das reservas.
+
 ### Compilação 279
 
 **[M311 · Espaço após fechar uma cópia temporária](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** No disco APFS de 192 MiB, o teste anterior recebeu uma recusa de espaço em 2 de 12 repetições. Em 11 de 32 consultas separadas, a primeira contagem de espaço livre ainda incluía a cópia fechada. Uma nova consulta após até 1,4 ms já mostrou a liberação dos blocos naquela medição.

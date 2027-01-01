@@ -87,7 +87,7 @@
 
     /// Copy a whole directory up and bring it back from a new, read-only
     /// mount. Include hidden user files as well as ordinary documents.
-    func exerciseReturn() async throws {
+    func exerciseReturn(renaming: Bool = false) async throws {
       let name = "De volta"
       let item = root.appending(path: "Original/" + name, directoryHint: .isDirectory)
       for kind in fixtureProviders {
@@ -99,13 +99,23 @@
           try checkSFTPNames(write)
           try await checkPages(write)
         }
+        // S3 has no single directory MOVE. Keep it as a copy-only control.
+        let moving = renaming && kind != .s3
+        let newName = "Novo nome #1"
+        let returned = moving ? "Archive/" + newName : name
         try await mounted(write) { point, _ in
           try await transferItem(item, into: point)
+          if moving {
+            let uploaded = point.appending(path: name, directoryHint: .isDirectory)
+            let named = try await renameFinderItem(uploaded, name: newName)
+            let archive = point.appending(path: "Archive", directoryHint: .isDirectory)
+            try await moveFinderItem(named, into: archive)
+          }
         }
         let read = try profile(kind, hidden: true, writable: false)
         try await mounted(read) { point, _ in
           try await transferItem(
-            point.appending(path: name, directoryHint: .isDirectory), into: result)
+            point.appending(path: returned, directoryHint: .isDirectory), into: result)
         }
         print("RETURNED", kind.rawValue)
       }

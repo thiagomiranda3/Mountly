@@ -2115,6 +2115,10 @@ package final class Storage: @unchecked Sendable {
           confirmed = try s.remote.move(
             path, target, entry: e, moveContext: (moveRoot, moveRead), check: check)
         }
+        if e.directory, conditions?.finderMove != nil {
+          try s.remote.confirmDirectoryMove(resolved, to: target, check: check)
+          FinderReservations(profile: s.profile, root: moveRoot).relocated(resolved, to: target)
+        }
         if let transfer = conditions?.finderMove, let original = transfer.file {
           // S3 has already verified both paths and the destination's
           // content. A rename on another service needs fresh evidence.

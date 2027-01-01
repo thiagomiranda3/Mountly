@@ -2331,7 +2331,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return actions occupied document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package; do
+for caso in race companions conflict flush move-failure copy metadata return rename actions occupied document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2350,6 +2350,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 | `package` | Criar um RTFD real com anexo no Mac. Conferir cópia, abertura e recusa de quatro gravações por FileWrapper e NSDocument. Tentar deslocar o original para `.sb-…` e excluir um arquivo criado por outro cliente durante a limpeza da pasta. Remontar, reabrir no AppKit e comparar no servidor todos os bytes e os nomes. |
 | `document-tag-conflict` | Simular um segundo cliente ou a perda do bloqueio entre a publicação do texto e a limpeza dos atributos. Exigir recusa da limpeza, aviso para o documento certo e comparação independente de todos os arquivos no servidor. |
 | `copy` | Nos seis protocolos, copiar uma seleção do Mac para o volume, do volume para o Mac e de um volume para o próximo. Após ejetar, comparar os arquivos diretamente nos servidores e nas pastas locais, inclusive os nomes Unicode, o arquivo vazio e a subpasta vazia. |
+| `rename` | Copiar uma árvore, renomear e mover para outra pasta. Ejetar, montar com outro perfil e conferir a cópia no Mac, inclusive arquivos ocultos do usuário e pacote RTFD. Usar S3 como controle de cópia sem renomear a pasta. |
 | `return` | Copiar a pasta inteira e ejetar. Montar para leitura com um perfil novo, trazer a pasta de volta e verificar arquivos ocultos, aspas, acentos, emoji, o pacote RTFD e os nomes que imitam reservas. Comparar também as reservas que permaneceram no servidor. Em SFTP, testar a criação, renomeação e remoção de nomes com aspas e barras invertidas e conferir seis posições em uma listagem de 5.001 arquivos. |
 | `actions` | Duplicar duas vezes na mesma pasta. Usar os nomes escolhidos pelo Finder, renomear ambas as cópias com acentos e aspas e mover uma delas. Conferir os três arquivos e as reservas vazias depois da ejeção. |
 | `occupied` | Recusar cópia sobre nome existente. Com o Finder, ler o arquivo e testar o mesmo comando com substituição. Conferir o anterior preservado no S3 e WebDAV e a recusa protegida nos servidores FTP, FTPS e SFTP. Repetir com `MOUNTLY_FINDER_DAV_QUOTED=1` para comparar listagens com e sem aspas no ETag. Testar ambas as opções com `MOUNTLY_FINDER_UNOPENED=1` para colar sem primeiro abrir o destino. |
@@ -2369,6 +2370,10 @@ Com `MOUNTLY_FINDER_GUARD=1`, os perfis de gravação usam a proteção contra e
 Com `MOUNTLY_FINDER_ROUNDTRIP=copy`, `MOUNTLY_FINDER_NATIVE=1`, `MOUNTLY_FINDER_GUARD=1` e `MOUNTLY_FINDER_DELAY=1`, o servidor FTPS implícito aguarda onze segundos antes de criar a pasta da seleção enviada pelo Mac. Confira se a pausa ocorreu uma vez, os arquivos chegaram completos e não houve aviso de exclusão nem cópia de segurança visível de uma reserva vazia. A pausa só existe no servidor de teste.
 
 As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma violação da regra de escritor exclusivo. Os resultados não garantem exclusão mútua contra clientes que desrespeitam essa regra. O laboratório testa os serviços em loopback e não substitui a validação em servidores reais.
+
+### Reservas depois de renomear uma pasta
+
+`swift test --filter finderReservation` cobre a mesma pasta com outro perfil, pastas aninhadas, outro servidor, reutilização do nome anterior, falhas na leitura do registro e mudanças concorrentes. `MOUNTLY_RESERVATION_SCALE=1 swift test --filter finderReservationFullDirectoryMap` compara mil emissões com e sem histórico e confirma o limite local. Apenas identificadores de pastas e a verificação de integridade ficam no atributo estendido da pasta de pendências. A renomeação confere a listagem da pasta de origem e a de destino, uma única vez quando coincidem, sem listar os descendentes.
 
 ### Consultas em pastas grandes pelo Finder
 

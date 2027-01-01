@@ -220,6 +220,7 @@
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
+    case "rename": try await lab.exerciseReturn(renaming: true)
     case "continuation":
       for kind in fixtureProviders {
         do { try await lab.exerciseContinuation(kind) } catch {

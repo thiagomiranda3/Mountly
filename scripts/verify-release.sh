@@ -75,6 +75,7 @@ unset MOUNTLY_CLOUD_INTERRUPTS MOUNTLY_CRYPT_FIXTURE MOUNTLY_CRYPT_MOUNT MOUNTLY
 unset MOUNTLY_BATCH_LAB MOUNTLY_BATCH_ID MOUNTLY_BATCH_PORT MOUNTLY_BATCH_ACTION
 unset MOUNTLY_COPY_VOLUME MOUNTLY_COPY_VOLUME_PHASE MOUNTLY_COPY_VOLUME_ID
 unset MOUNTLY_COPY_RESTART MOUNTLY_COPY_PHASE
+unset MOUNTLY_RESERVATION_SCALE
 unset MOUNTLY_FINDER_LIST_COST MOUNTLY_FINDER_LIST_ROUNDS MOUNTLY_FINDER_LIST_REUSE
 unset MOUNTLY_COUNT_TEST MOUNTLY_ADMISSION_COST MOUNTLY_PAGE_COST MOUNTLY_HISTORY_COST MOUNTLY_HISTORY_REFERENCE
 unset MOUNTLY_FINDER_PENDING_COST MOUNTLY_FINDER_PENDING_REFERENCE
@@ -120,6 +121,7 @@ unset MOUNTLY_BRIDGE_VERSION_TEST MOUNTLY_BRIDGE_TEST_ROOT
 unset MOUNTLY_EJECTION_EVENTS MOUNTLY_MOUNT_OUTCOMES MOUNTLY_EDIT_OUTCOME
 echo "Unit and recovery"
 MOUNTLY_EJECTION_EVENTS=1 swift test
+MOUNTLY_RESERVATION_SCALE=1 swift test --skip-build --filter finderReservationFullDirectoryMap
 MOUNTLY_DROPBOX_MOUNTED=1 "$python" scripts/dropbox_lab.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build
 "$python" scripts/dropbox_copy_lab.py --skip-build --sessions
@@ -321,7 +323,7 @@ fi
 echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
-for operation in visibility race companions conflict flush move-failure copy metadata return actions occupied \
+for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied \
     document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py

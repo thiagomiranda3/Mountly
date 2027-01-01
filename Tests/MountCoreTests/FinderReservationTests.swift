@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -119,4 +120,157 @@ private func reservationScratch() -> URL {
   #expect(redirected.visible(entries, in: "") == entries)
   #expect(redirected.issue(id, directory: "") == nil)
   #expect(owner.visible(entries, in: "").isEmpty)
+}
+
+private func emptyReceipt(_ owner: FinderReservations, in folder: String) throws -> Entry {
+  let id = UUID()
+  let proof = try #require(owner.issue(id, directory: folder))
+  return Entry(name: FinderReservations.name(id, proof: proof))
+}
+
+@Test func finderReservationFollowsOnlyTheMovedFolderAndItsDescendants() throws {
+  let root = reservationScratch()
+  defer { try? FileManager.default.removeItem(at: root) }
+  var p = Profile()
+  p.kind = .sftp
+  try Journal.prepareDirectory(for: p.id, base: root)
+  let owner = FinderReservations(profile: p, root: root)
+  let direct = try emptyReceipt(owner, in: "A")
+  let nested = try emptyReceipt(owner, in: "A/Á/Relatório.rtfd")
+  let sibling = try emptyReceipt(owner, in: "AB")
+  let stranger = try emptyReceipt(owner, in: "B")
+  #expect(owner.visible([direct], in: "B") == [direct])
+  owner.relocated("A", to: "B")
+  let recreated = try emptyReceipt(owner, in: "A")
+  owner.relocated("B/Á", to: "B/One")
+  owner.relocated("B", to: "Archive/Two")
+  p.id = UUID()
+  p.readOnly = true
+  let viewer = FinderReservations(profile: p, root: root)
+  let all = [direct, nested, sibling, stranger, recreated]
+  #expect(viewer.visible(all, in: "A") == [direct, nested, sibling, stranger])
+  #expect(viewer.visible(all, in: "B") == all)
+  #expect(viewer.visible(all, in: "AB") == [direct, nested, stranger, recreated])
+  #expect(viewer.visible(all, in: "Archive/Two") == [nested, sibling, stranger, recreated])
+  #expect(viewer.visible(all, in: "Archive/Two/Á/Relatório.rtfd") == all)
+  let now = "Archive/Two/One/Relatório.rtfd"
+  #expect(viewer.visible(all, in: now) == [direct, sibling, stranger, recreated])
+  let other = [Entry(name: nested.name, size: 1), Entry(name: nested.name, directory: true)]
+  #expect(viewer.visible(other, in: now) == other)
+  // Reusing a name cannot revive reservations from a different service.
+  p.kind = .dav
+  let different = FinderReservations(profile: p, root: root)
+  #expect(different.visible(all, in: now) == all)
+  #expect(different.visible(all, in: "Archive/Two") == all)
+  #expect(try !Journal.hasPending(p.id, base: root))
+  #expect(UpdateInstaller.journalsClear(root))
+}
+
+@Test func finderReservationConcurrentMovesAndDamagedHints() async throws {
+  let root = reservationScratch()
+  defer { try? FileManager.default.removeItem(at: root) }
+  let p = Profile()
+  try Journal.prepareDirectory(for: p.id, base: root)
+  let owner = FinderReservations(profile: p, root: root)
+  let count = 24
+  let files = try (0..<count).map { try emptyReceipt(owner, in: "from-\($0)/Folder") }
+  await withTaskGroup(of: Void.self) { group in
+    for i in 0..<count {
+      group.addTask { owner.relocated("from-\(i)", to: "to-\(i)") }
+    }
+  }
+  for (i, file) in files.enumerated() {
+    #expect(owner.visible([file], in: "to-\(i)/Folder").isEmpty)
+    #expect(owner.visible([file], in: "from-\(i)/Folder") == [file])
+  }
+  let attribute = FinderReservationFolders.attribute
+  // Even a well-sized but unverified table cannot suppress a file.
+  var invalid = Data(repeating: 0, count: 32 + count * 128)
+  for _ in 0..<2 {
+    let result = invalid.withUnsafeBytes {
+      setxattr(root.path, attribute, $0.baseAddress, $0.count, 0, XATTR_REPLACE)
+    }
+    try #require(result == 0)
+    #expect(owner.visible(files, in: "to-0/Folder") == files)
+    #expect(owner.issue(UUID(), directory: "A") == nil)
+    owner.relocated("from-1", to: "to-1")
+    #expect(owner.visible(files, in: "to-1/Folder") == files)
+    invalid.removeLast()
+  }
+}
+
+@Test func finderReservationHistoryStaysBoundedWithoutSharingFolderIdentities() {
+  let volume = Data(repeating: 0x0c, count: 32)
+  var history = FinderReservationFolders()
+  func relocate(_ path: String, to destination: String, on volume: Data) -> Bool {
+    history.relocate(path, to: destination, on: volume)
+  }
+  let initial = history.identity("Original/Inside", on: volume)
+  #expect(!relocate("A", to: "A", on: volume))
+  #expect(!relocate("A/B", to: "A", on: volume))
+  #expect(!relocate("A", to: "A/B", on: volume))
+  #expect(relocate("Original", to: "First", on: volume))
+  #expect(history.identity("First/Inside", on: volume) == initial)
+  for i in 1..<FinderReservationFolders.limit / 2 {
+    #expect(relocate("A\(i)", to: "B\(i)", on: volume))
+  }
+  #expect(history.identity("First/Inside", on: volume) == initial)
+  let last = history.identity("Last", on: volume)
+  #expect(relocate("Last", to: "Here", on: volume))
+  #expect(history.identity("First/Inside", on: volume) != initial)
+  #expect(history.identity("Here", on: volume) == last)
+  #expect(history.identity("Last", on: volume) != last)
+}
+
+@Test func finderReservationReadsTheOlderReceiptOnlyAtTheOriginalPath() throws {
+  let root = reservationScratch()
+  defer { try? FileManager.default.removeItem(at: root) }
+  let p = Profile()
+  try Journal.prepareDirectory(for: p.id, base: root)
+  let key = SymmetricKey(size: .bits256)
+  let result = key.withUnsafeBytes {
+    setxattr(root.path, FinderReservations.attribute, $0.baseAddress, $0.count, 0, XATTR_CREATE)
+  }
+  try #require(result == 0)
+  let viewer = FinderReservations(profile: p, root: root)
+  let id = UUID()
+  let target = EditSession.diskTarget(p) + (p.allowPlain ? "/plain" : "/secure")
+  let raw = ["Mountly/Finder/empty/1", target, "Old", id.uuidString].joined(separator: "\0")
+  let proof = HMAC<SHA256>.authenticationCode(for: Data(raw.utf8), using: key)
+  let markers = [Entry(name: FinderReservations.name(id, proof: Data(proof)))]
+  #expect(viewer.visible(markers, in: "Old").isEmpty)
+  viewer.relocated("Old", to: "New")
+  #expect(viewer.visible(markers, in: "New") == markers)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_RESERVATION_SCALE"] == "1"))
+func finderReservationFullDirectoryMap() throws {
+  let root = reservationScratch()
+  defer { try? FileManager.default.removeItem(at: root) }
+  let profile = Profile()
+  try Journal.prepareDirectory(for: profile.id, base: root)
+  let viewer = FinderReservations(profile: profile, root: root)
+  let file = try emptyReceipt(viewer, in: "Folder0/Dir/Proposal.rtfd")
+  func measure(_ folder: String, title: String) throws {
+    var issued = 0
+    let id = UUID()
+    let start = ContinuousClock.now
+    for _ in 0..<1000 {
+      if viewer.issue(id, directory: folder) != nil { issued += 1 }
+    }
+    let interval = start.duration(to: .now)
+    try #require(issued == 1000)
+    print("RESERVATION", title, "1k", interval)
+  }
+  try measure("Folder0/Dir/Proposal.rtfd", title: "fresh")
+  for number in 0..<FinderReservationFolders.limit / 2 {
+    viewer.relocated("Folder\(number)", to: "Target\(number)")
+  }
+  let bytes = getxattr(root.path, FinderReservationFolders.attribute, nil, 0, 0, 0)
+  #expect(bytes == 32 + FinderReservationFolders.limit * 64)
+  let target = "Target0/Dir/Proposal.rtfd"
+  #expect(viewer.visible([file], in: target).isEmpty)
+  try measure(target, title: "full")
+  viewer.relocated("Overflow", to: "New")
+  #expect(viewer.visible([file], in: target) == [file])
 }

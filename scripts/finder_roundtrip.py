@@ -15,7 +15,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package",
 )
 ROUNDTRIPS = (
-    "occupied", "actions", "copy", "return", "race", "companions", "conflict",
+    "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -25,8 +25,8 @@ INTERRUPTED_EDITS = ("stage", "stop", "locked", "busy", "exclusive", "token", "w
 INTERRUPTED_EMPTY = ("zero-target", "zero-stage", "zero-locked", "zero-token")
 
 
-def tree():
-    return {"De volta/" + key: value for key, value in {
+def tree(name="De volta"):
+    return {name + "/" + key: value for key, value in {
         "Notas.txt": b"from the source Mac",
         '.preferencias': b'{"finder":true}',
         ".Mountly-empty-11111111-1111-4111-8111-111111111111": b"user data",
@@ -370,8 +370,9 @@ def verify(scope, entries, expected, *, placeholders=False):
     elif placeholders == "package":
         expected_counts = {} if scope == "S3" else {name + ".rtfd": 2 for name in ("Source", "Atomic", "Editor")}
         check(retained == expected_counts, f"{scope} package reservations {retained}")
-    elif placeholders == "return":
-        check(retained == {"De volta": 3, "De volta/Dados São José": 1, "De volta/Rascunho.rtfd": 2},
+    elif placeholders in ("return", "rename"):
+        top = "Archive/Novo nome #1" if placeholders == "rename" else "De volta"
+        check(retained == {top: 3, top + "/Dados São José": 1, top + "/Rascunho.rtfd": 2},
               f"{scope} wrong server reservations {retained}")
     elif placeholders:
         folders = {"Upload", "Between"}
@@ -413,7 +414,7 @@ def run(base, root, store, env):
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
     if mode == "copy":
         put_disk(target / "Input", selection("Mac"))
-    elif mode == "return":
+    elif mode in ("return", "rename"):
         put_disk(target / "Original", tree())
         pages = root / "Finder-SFTP-pages"
         pages.mkdir()
@@ -449,7 +450,9 @@ def run(base, root, store, env):
         elif mode == "actions":
             body = ("A copy from " + kind + "\n").encode()
             seed = {"Trabalho/Relatório + #1.txt": body, "Arquivo/": b""}
-        elif mode in ("return", "package", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
+        elif mode == "rename" and kind != "S3":
+            seed = {"ready": b"ready", "Archive/": b""}
+        elif mode in ("return", "rename", "package", "document-tags", "race", "companions", "conflict", "flush", "move-failure", "metadata"):
             seed = {"ready": b"ready"}
         else:
             seed = {LEAF: b"Finder fixture"}
@@ -466,7 +469,7 @@ def run(base, root, store, env):
     errors = []
     if mode == "copy":
         verify("Mac input", observed_disk(target / "Input"), selection("Mac"))
-    elif mode == "return":
+    elif mode in ("return", "rename"):
         verify("Original directory", observed_disk(target / "Original"), tree())
     for i, kind in enumerate(DIRECT):
         replace = (mode == "occupied" and env.get("MOUNTLY_FINDER_NATIVE") == "1"
@@ -566,10 +569,12 @@ def run(base, root, store, env):
             body = ("A copy from " + kind + "\n").encode()
             expected = {"Trabalho/Relatório + #1.txt": body, "Trabalho/Outra cópia.txt": body,
                         "Arquivo/Relatório d'hoje \"2\".txt": body, "Arquivo/": b""}
-        elif mode == "return":
-            expected = {"ready": b"ready", **tree()}
+        elif mode in ("return", "rename"):
+            moved = mode == "rename" and kind != "S3"
+            returned = tree("Novo nome #1") if moved else tree()
+            expected = {"ready": b"ready", **tree("Archive/Novo nome #1")} if moved else {"ready": b"ready", **returned}
             try:
-                verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), tree())
+                verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), returned)
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
         elif mode == "package":
@@ -648,7 +653,7 @@ def run(base, root, store, env):
         else:
             expected = {LEAF: b"Finder fixture"}
         try:
-            reservations = mode in ("actions", "return", "race", "copy", "companions") and kind != "S3"
+            reservations = mode in ("actions", "return", "rename", "race", "copy", "companions") and kind != "S3"
             verify(kind, observed_server(root, store, kind), expected,
                    placeholders=mode if mode in ("document", "document-empty") or replace or reservations else None)
         except RuntimeError as exc:
