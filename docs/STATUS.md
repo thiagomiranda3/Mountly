@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 313
+
+**[M35 e M311 · Reconexão com a fila de rede ocupada](BUILD.md#troca-de-sessão-com-leituras-em-andamento).** A fila podia concluir a limpeza da sessão anterior depois da primeira leitura na nova conexão. Essa limpeza apagava o aviso da nova interrupção e zerava o progresso da leitura. A troca agora reinicia os indicadores junto com a sessão. Cada leitura leva a identificação dessa sessão até o envio dos bytes e dos erros, tanto nos volumes de rede quanto nos discos locais. O fechamento do transporte continua na fila. Quem acompanha os avisos recebe a atualização fora do bloqueio.
+
+A reprodução controlada falhou nas quatro verificações antes da correção. Depois, o aviso novo e seus 17 bytes de progresso sobreviveram à limpeza. Os erros de arquivo e de atributos que chegaram após a ejeção ficaram fora do menu. Passaram 1.027 testes Swift, 70 interrupções de listagem nos seis protocolos e o ensaio de duas cópias interrompidas no app empacotado em português. O Thread Sanitizer acompanhou 27 testes de leituras e avisos.
+
 ### Compilação 312
 
 **[M311 · Conservar os dois avisos de leitura](BUILD.md#avisos-de-leitura-no-aplicativo-empacotado).** No mesmo volume SFTP, o servidor fechou a primeira conexão após 1.050.000 bytes e a segunda após 8.010.000. Antes, o segundo aviso substituía o primeiro e tirava o indicador do Finder do primeiro arquivo. Os dois avisos agora aparecem em **Transferências**. Fechar um deles preserva o outro. Um arquivo com o mesmo nome em outra pasta ficou sem marca.

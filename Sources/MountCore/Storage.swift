@@ -448,6 +448,17 @@ package final class Storage: @unchecked Sendable {
   // Invalidate in the caller, without waiting for that call or closing its handle.
   private let generation = Mutex<UInt64>(0)
   package var sessionGeneration: UInt64 { generation.withLock { $0 } }
+
+  // A reply can finish after disconnect (new generation) or ejection
+  // (meter retired, same generation). Capture both before suspending.
+  struct ReadStamp: Sendable {
+    let generation: UInt64
+    let epoch: UInt64
+  }
+  var readStamp: ReadStamp {
+    generation.withLock { ReadStamp(generation: $0, epoch: readActivity.epoch) }
+  }
+
   /// A decision made in a dialog belongs to both the mount and the
   /// connection on which it was made. Remounts can reuse generation zero.
   package struct Session: Sendable, Equatable {
@@ -475,17 +486,19 @@ package final class Storage: @unchecked Sendable {
   }
   package func resetSession() {
     // Queue the eviction before any reader can observe the new generation.
-    generation.withLock {
+    let listeners = generation.withLock {
       $0 &+= 1
       bulk.stop()
       folders.willClear()
       queue.async {
         self.clear(scheduled: true)
-        self.readActivity.retire()
         self.remote.disconnect()
         self.idle?.schedule(deadline: .distantFuture)
       }
+      // Delayed cleanup may run after the first read of the next session.
+      return readActivity.reset()
     }
+    for listener in listeners { listener.yield(()) }
     readWaiters.wake()
     foreground.sessionChanged()
     let queues = rangeQueues.withLock { $0.compactMap(\.value) }

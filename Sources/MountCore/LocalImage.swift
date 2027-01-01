@@ -637,6 +637,7 @@ package struct LocalImage: Sendable, Codable {
   #endif
 
   private struct Delivery {
+    let epoch: UInt64
     struct Segment {
       let path: String
       let offset: Int
@@ -651,9 +652,9 @@ package struct LocalImage: Sendable, Codable {
     }
     func record(on activity: ReadActivity) {
       guard let first else { return }
-      activity.received(first.path, at: Int64(first.offset), count: first.count)
+      activity.received(first.path, at: Int64(first.offset), count: first.count, epoch: epoch)
       for part in more {
-        activity.received(part.path, at: Int64(part.offset), count: part.count)
+        activity.received(part.path, at: Int64(part.offset), count: part.count, epoch: epoch)
       }
     }
   }
@@ -668,9 +669,8 @@ package struct LocalImage: Sendable, Codable {
       fragment = try await reads.fragment(
         storage, path: path, entry: item, offset: offset, count: count, session: token)
     } catch {
-      if storage.sessionGeneration == token {
-        storage.readActivity.failed(storage.profile.kind == .crypt ? nil : path, error: error)
-      }
+      storage.readActivity.failed(
+        storage.profile.kind == .crypt ? nil : path, error: error, epoch: delivery.epoch)
       throw error
     }
     // A direct slice stays alive through the send. Mixed ranges
@@ -790,11 +790,12 @@ extension LocalImage {
       storage.readActivity.requested(range)
     #endif
     fields["Content-Range"] = "bytes \(range.lowerBound)-\(range.upperBound-1)/\(size)"
-    let token = storage.sessionGeneration
+    let stamp = storage.readStamp
+    let token = stamp.generation
     var at = Int(range.lowerBound)
     while at < Int(range.upperBound) {
       let end = min(at + storage.imageReadLimit, Int(range.upperBound))
-      var delivery = Delivery()
+      var delivery = Delivery(epoch: stamp.epoch)
       let part = try await read(at..<end, from: storage, session: token, delivery: &delivery)
       try storage.checkReadSession(token)
       if !io.sent { try await io.respond(206, fields, length: range.count) }

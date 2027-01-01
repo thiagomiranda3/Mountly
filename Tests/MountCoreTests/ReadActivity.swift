@@ -272,3 +272,75 @@ import Testing
   #expect(current.allSatisfy { $0.cause == .unavailable })
   #expect(Set(current.map(\.id)).isDisjoint(with: observed.map(\.id)))
 }
+
+@Test func readSessionResetCannotRetireTheFirstNewWarningWithTheOldQueue() async throws {
+  var p = Profile()
+  p.name = "Read sessions"
+  p.kind = .demo
+  let storage = try Storage(Account(p))
+  let meter = storage.readActivity
+  let old = meter.epoch
+  let failure = Failure("connection", 503)
+  meter.failed("previous.bin", error: failure)
+  meter.received("previous.bin", at: 0, count: 41, epoch: old)
+  // Run the transition while this callback still owns the serial volume
+  // queue, as a transport operation can during wake-up. No sleeps or races
+  // against wall time. A new read can already see the new generation.
+  let observed = try await storage.onBatchNameQueue { _ -> (Bool, UInt64) in
+    storage.resetSession()
+    let cleared = meter.interruptions.isEmpty && meter.snapshot() == nil
+    let current = meter.epoch
+    meter.failed("fresh.bin", error: failure)
+    meter.received("fresh.bin", at: 0, count: 17, epoch: current)
+    meter.received("old-reply.bin", at: 0, count: 51, epoch: old)
+    return (cleared, current)
+  }
+  // Cross the eviction barrier in the same queue.
+  let remaining = try await storage.onBatchNameQueue { _ in
+    (meter.interruptions.map(\.filename), meter.snapshot()?.total.bytes)
+  }
+  #expect(observed.0)
+  #expect(observed.1 != old)
+  #expect(remaining.0 == ["fresh.bin"])
+  #expect(remaining.1 == 17)
+}
+
+@Test func readActivityIgnoresLateDisconnectsAfterEjectEvenWithoutChangingGeneration() throws {
+  var p = Profile()
+  p.name = "Eject"
+  p.kind = .demo
+  let storage = try Storage(Account(p))
+  let meter = storage.readActivity
+  let old = storage.readStamp
+  let failure = Failure("connection", 503)
+  _ = try #require(meter.beginPreparation("old", length: 100, epoch: old.epoch))
+  storage.stopReading()
+  let current = storage.readStamp
+  #expect(old.generation == current.generation)
+  #expect(old.epoch != current.epoch)
+  #expect(meter.preparations.isEmpty)
+  meter.failed("current", error: failure, epoch: current.epoch)
+  meter.failed("expired", error: failure, epoch: old.epoch)
+  meter.failed("expired", error: failure, attributes: true, epoch: old.epoch)
+  meter.received("expired", at: 0, count: 100, epoch: old.epoch)
+  #expect(meter.interruptions.map(\.filename) == ["current"])
+  #expect(meter.snapshot() == nil)
+}
+
+#if DEBUG || MOUNTLY_BENCH
+  @Test func readActivityObserversCanInspectTheCompletedUpdate() throws {
+    let meter = ReadActivity()
+    let start = meter.epoch
+    meter.observeRanges { [weak meter] _, _, _ in
+      guard let meter else { return }
+      meter.observeRanges(nil)
+      meter.failed("noticed", error: Failure("probe", 412), epoch: meter.epoch)
+    }
+    meter.observeRequests { [weak meter] range in
+      meter?.received("body", at: range.lowerBound, count: range.count, epoch: start)
+    }
+    for i: Int64 in 0..<4096 { meter.requested(i..<(i + 1)) }
+    #expect(meter.snapshot()?.total.bytes == 4096)
+    #expect(meter.interruption?.filename == "noticed")
+  }
+#endif

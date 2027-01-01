@@ -2639,6 +2639,15 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=source-paths \
 
 O comando usa a operação de cópia do Finder com uma montagem oculta de S3 e 50 pastas de origem. Cada uma contém um documento e uma pasta vazia. O ensaio confere os originais no Mac e, depois da ejeção, os nomes, os bytes, todas as versões e a ausência de exclusões no MinIO. A mesma rodada sem `MOUNTLY_FINDER_NATIVE` usa `FileManager`. O caso `companions` envia também registros quase idênticos ao controle, mas com FinderInfo, bytes no mapa de recursos ou tamanho de origem desconhecido. Eles precisam permanecer íntegros nos seis servidores.
 
+### Troca de sessão com leituras em andamento
+
+```sh
+swift test --filter 'readSessionReset|readActivity'
+swift test --sanitize=thread --filter 'readSessionReset|readActivity'
+```
+
+O teste de reconexão retém a fila serial do volume enquanto troca de sessão. O novo leitor deve encontrar o medidor vazio e o aviso de interrupção dessa leitura deve continuar visível quando a fila concluir a limpeza do transporte. O progresso de 17 bytes da nova sessão deve permanecer sem os 41 da anterior ou os 51 de uma resposta atrasada. O teste de ejeção encerra leituras sem mudar a geração da rede e simula erros tardios de conteúdo e atributos. Os observadores de diagnóstico podem consultar o estado da sessão durante a entrega de um intervalo de bytes.
+
 ### Avisos de leitura no aplicativo empacotado
 
 O ensaio sobe um servidor SFTP descartável e executa o app de teste, com identificador separado e a conta do laboratório. A montagem fica fora do Finder. O aplicativo copia dois arquivos com `FileManager`, exige uma falha no começo da primeira leitura e outra perto do fim da segunda. Sem injetar avisos, confere o estado da barra de menus, renderiza **Transferências** e consulta os indicadores pelo mesmo método que atende ao Finder.

@@ -106,7 +106,7 @@ final class NativeReadStage: Sendable {
 
   init(
     _ storage: Storage, path: String, entry: Entry, range: Range<Int64>, session: UInt64,
-    resume: Data? = nil
+    resume: Data? = nil, epoch: UInt64? = nil
   ) async throws {
     try Task.checkCancellation()
     try storage.checkReadSession(session)
@@ -142,7 +142,7 @@ final class NativeReadStage: Sendable {
     let grant = try StagingSpace.reserve(
       fd, minimum: length, companion: length, keepingFree: storage.catalogReserve)
     let activity = storage.readActivity
-    let epoch = activity.epoch
+    let epoch = epoch ?? activity.epoch
     try storage.checkReadSession(session)
     let job = activity.beginPreparation(
       storage.profile.kind == .crypt ? nil : path, length: length, epoch: epoch)
@@ -339,14 +339,15 @@ final class NativeReadDelivery: Sendable {
 
   private func prepare(
     _ io: HTTP, storage: Storage, path: String, entry: Entry,
-    range: Range<Int64>, session: UInt64, resume: Data?
+    range: Range<Int64>, stamp: Storage.ReadStamp, resume: Data?
   ) async throws -> NativeReadStage {
     let id = ObjectIdentifier(io.conn)
     let work = try state.withLock { value -> Work in
       guard !value.stopped else { throw CancellationError() }
       let job = Task(executorPreference: Bridge.requests) {
         try await NativeReadStage(
-          storage, path: path, entry: entry, range: range, session: session, resume: resume)
+          storage, path: path, entry: entry, range: range, session: stamp.generation,
+          resume: resume, epoch: stamp.epoch)
       }
       value.preparing[id] = job
       return job
@@ -367,11 +368,12 @@ final class NativeReadDelivery: Sendable {
 
   func send(
     _ io: HTTP, storage: Storage, path: String, entry: Entry, range: Range<Int64>,
-    session: UInt64, status: Int, fields: [String: String], ticket: NativeReadFlights.Ticket?,
+    stamp: Storage.ReadStamp, status: Int, fields: [String: String],
+    ticket: NativeReadFlights.Ticket?,
     receipt: inout FinderReadProofs.Reader?, datedResume: Bool = false,
     revision: S3ReadRevision? = nil
   ) async throws {
-    let epoch = storage.readActivity.epoch
+    let session = stamp.generation
     let partial = status == 206
     let expected: Data?
     if datedResume {
@@ -397,7 +399,7 @@ final class NativeReadDelivery: Sendable {
       stage = shared
     } else {
       stage = try await prepare(
-        io, storage: storage, path: path, entry: entry, range: range, session: session,
+        io, storage: storage, path: path, entry: entry, range: range, stamp: stamp,
         resume: expected)
     }
     try attach(stage, to: partial ? nil : ticket)
@@ -446,7 +448,7 @@ final class NativeReadDelivery: Sendable {
         try await io.send(data)
       }
       receipt?.received(data)
-      storage.readActivity.received(path, at: offset, count: data.count, epoch: epoch)
+      storage.readActivity.received(path, at: offset, count: data.count, epoch: stamp.epoch)
       offset += Int64(data.count)
     }
   }

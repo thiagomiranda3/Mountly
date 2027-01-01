@@ -114,20 +114,26 @@ package final class ReadActivity: Sendable {
     var listeners = [UUID: AsyncStream<Void>.Continuation]()
     var nextNotice: ContinuousClock.Instant?
     #if DEBUG || MOUNTLY_BENCH
-      var probe: (@Sendable (String, Int64, Int) -> Void)?
-      var request: (@Sendable (Range<Int64>) -> Void)?
+      var probe: Probe<@Sendable (String, Int64, Int) -> Void>?
+      var request: Probe<@Sendable (Range<Int64>) -> Void>?
     #endif
   }
   private let state = Mutex(State())
   #if DEBUG || MOUNTLY_BENCH
+    // Return a stable reference from the lock. Hooks may inspect the
+    // session or meter themselves, and never run under the meter lock.
+    private final class Probe<Body: Sendable>: Sendable {
+      let body: Body
+      init(_ body: Body) { self.body = body }
+    }
     func observeRequests(_ body: @escaping @Sendable (Range<Int64>) -> Void) {
-      state.withLock { $0.request = body }
+      state.withLock { $0.request = Probe(body) }
     }
     func requested(_ interval: Range<Int64>) {
-      state.withLock { $0.request }?(interval)
+      state.withLock { $0.request }?.body(interval)
     }
     func observeRanges(_ body: (@Sendable (String, Int64, Int) -> Void)?) {
-      state.withLock { $0.probe = body }
+      state.withLock { $0.probe = body.map(Probe.init) }
     }
   #endif
 
@@ -195,11 +201,14 @@ package final class ReadActivity: Sendable {
     now: ContinuousClock.Instant = .now
   ) {
     guard count > 0, offset >= 0 else { return }
+    #if DEBUG || MOUNTLY_BENCH
+      var probe: Probe<@Sendable (String, Int64, Int) -> Void>?
+    #endif
     let updates: [AsyncStream<Void>.Continuation]? = state.withLock { value in
       if let epoch, value.epoch != epoch { return nil }
       let now = max(value.total?.last ?? now, now)
       #if DEBUG || MOUNTLY_BENCH
-        value.probe?(path, offset, count)
+        probe = value.probe
       #endif
       // Keep memory bounded even for a tree with very long names. Never
       // retain a substring backed by a listing or a large request buffer.
@@ -224,13 +233,18 @@ package final class ReadActivity: Sendable {
       }
       return nil
     }
+    #if DEBUG || MOUNTLY_BENCH
+      probe?.body(path, offset, count)
+    #endif
     if let updates { for sink in updates { sink.yield(()) } }
   }
 
   package var interruptions: [Interruption] { state.withLock { $0.interruptions } }
   package var interruption: Interruption? { state.withLock { $0.interruptions.first } }
 
-  func failed(_ path: String?, error: Error, date: Date = .now, attributes: Bool = false) {
+  func failed(
+    _ path: String?, error: Error, date: Date = .now, attributes: Bool = false, epoch: UInt64? = nil
+  ) {
     // NWConnection errors belong to the local consumer. Finder closes
     // speculative requests during seeks and cancellations. Only surface
     // a known Mountly source failure. Never retain a URL or server message.
@@ -251,6 +265,7 @@ package final class ReadActivity: Sendable {
     let item = Interruption(
       date: date, filename: name, cause: cause, path: path, attributes: attributes)
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
+      if let epoch, epoch != value.epoch { return [] }
       if let index = value.interruptions.firstIndex(where: {
         $0.cause != .earlier && $0.pathID == item.pathID && $0.attributes == attributes
           && ($0.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8)
@@ -294,7 +309,15 @@ package final class ReadActivity: Sendable {
   /// Retire recent paths on idle. Retain a bounded list of interrupted
   /// reads until dismissal, ejection or invalidation of the session.
   func retire(unlessNewerThan cutoff: ContinuousClock.Instant? = nil) {
-    let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
+    for sink in reset(unlessNewerThan: cutoff) { sink.yield(()) }
+  }
+
+  // A session change resets the meter while holding the generation
+  // lock. Return the listeners so the caller can notify after unlocking.
+  func reset(unlessNewerThan cutoff: ContinuousClock.Instant? = nil)
+    -> [AsyncStream<Void>.Continuation]
+  {
+    state.withLock { value in
       if let cutoff {
         guard let last = value.total?.last, last <= cutoff else { return [] }
       } else {
@@ -311,7 +334,6 @@ package final class ReadActivity: Sendable {
       value.nextNotice = nil
       return Array(value.listeners.values) + (cutoff == nil ? Array(value.warnings.values) : [])
     }
-    for sink in sinks { sink.yield(()) }
   }
 
   #if DEBUG || MOUNTLY_BENCH
