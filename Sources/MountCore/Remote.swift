@@ -514,6 +514,51 @@ final class Remote {
       catalog: transfer)
     return try transfer.body()
   }
+
+  /// A candidate for a conditional GET, never evidence of absence or a
+  /// complete folder. Do not put the pages used here into the listing cache.
+  func readbackCandidate(_ path: String) throws -> Entry {
+    let changed = Failure(L("O destino mudou durante o envio."), 412)
+    guard p.kind == .s3, let name = path.remoteName else { throw changed }
+    let entries = try bucketDirectory(parent(path), through: name)
+    guard let entry = entries.last(where: { $0.name == name }),
+      !entry.directory, entry.name.utf8.elementsEqual(name.utf8)
+    else { throw changed }
+    return entry
+  }
+
+  private func bucketDirectory(
+    _ path: String, imageBudget: Int? = nil, through target: String? = nil
+  ) throws -> [Entry] {
+    var entries = [Entry]()
+    var next = ""
+    var tokens = Set<String>()
+    repeat {
+      try Task.checkCancellation()
+      // Ask for at most one item beyond capacity. A directory marker may
+      // consume a slot without adding a file, so follow its continuation.
+      let capacity = min(150_000, imageBudget ?? 150_000)
+      let probe = capacity - entries.count + 1
+      let page = try bucketPage(path, token: next, limit: probe < 1000 ? probe : nil)
+      guard page.1.utf8.count <= 8192,
+        page.1.isEmpty || (tokens.count <= 150_000 && tokens.insert(page.1).inserted)
+      else {
+        throw Failure(L("Página repetida."))
+      }
+      if let imageBudget, imageBudget < 150_000, page.0.count > imageBudget - entries.count {
+        throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
+      }
+      entries += page.0
+      next = page.1
+      if entries.count > 150_000 {
+        throw Compatibility.failure(
+          L("Limite de 150.000 itens por pasta S3."), at: path, network: false)
+      }
+      if let target, page.0.contains(where: { $0.name == target }) { break }
+    } while !next.isEmpty
+    return try Listing.checked(entries, in: path)
+  }
+
   func list(_ path: String, imageBudget: Int? = nil) throws -> [Entry] {
     switch p.kind {
     case .drive, .dropbox, .onedrive, .crypt:
@@ -529,33 +574,7 @@ final class Remote {
         throw error
       }
     case .demo: return try Demo.list(path)
-    case .s3:
-      var entries = [Entry]()
-      var next = ""
-      var tokens = Set<String>()
-      repeat {
-        try Task.checkCancellation()
-        // Ask for at most one item beyond capacity. A directory marker may
-        // consume a slot without adding a file, so follow its continuation.
-        let capacity = min(150_000, imageBudget ?? 150_000)
-        let probe = capacity - entries.count + 1
-        let page = try bucketPage(path, token: next, limit: probe < 1000 ? probe : nil)
-        guard page.1.utf8.count <= 8192,
-          page.1.isEmpty || (tokens.count <= 150_000 && tokens.insert(page.1).inserted)
-        else {
-          throw Failure(L("Página repetida."))
-        }
-        if let imageBudget, imageBudget < 150_000, page.0.count > imageBudget - entries.count {
-          throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: path)
-        }
-        entries += page.0
-        next = page.1
-        if entries.count > 150_000 {
-          throw Compatibility.failure(
-            L("Limite de 150.000 itens por pasta S3."), at: path, network: false)
-        }
-      } while !next.isEmpty
-      return try Listing.checked(entries, in: path)
+    case .s3: return try bucketDirectory(path, imageBudget: imageBudget)
     case .dav:
       let target = try p.url(path, directory: true)
       return try Listing.dav(

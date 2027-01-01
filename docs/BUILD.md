@@ -128,7 +128,7 @@ O teste `MOUNTLY_WRITE_PROOFS=1` também envia um arquivo de 8 MiB mais 17 bytes
 
 ### Caminho completo após gravar no S3
 
-O [laboratório de confirmação](../scripts/s3_write_readback.py) usa um serviço S3 descartável em loopback. Ele confere a ordem das listagens, o envio condicional único e a leitura pela versão. O primeiro comando inclui erros de caminho, versão e conteúdo. O segundo injeta 40 ms em cada listagem dos quatro casos válidos e imprime o tempo do envio com a conferência. O último repete os casos com o Thread Sanitizer.
+O [laboratório de confirmação](../scripts/s3_write_readback.py) usa um serviço S3 descartável em loopback. Ele confere a ordem das listagens, o envio condicional único e a leitura pela versão. O primeiro comando inclui erros de caminho, versão e conteúdo. O segundo injeta 40 ms em cada listagem dos oito casos válidos e imprime o tempo do envio com a conferência. O último repete os casos com o Thread Sanitizer.
 
 ```sh
 .build-fixtures/bin/python scripts/s3_write_readback.py
@@ -137,6 +137,8 @@ O [laboratório de confirmação](../scripts/s3_write_readback.py) usa um servi�
 ```
 
 O S3 devolve a chave inteira de cada objeto na [listagem do prefixo](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html). Em um envio individual, essa chave fornece os bytes do caminho completo antes da releitura. O Mountly mantém a consulta da pasta imediata e o delimitador usado na montagem, inclusive para [contas com restrição de prefixo](https://docs.aws.amazon.com/AmazonS3/latest/userguide/amazon-s3-policy-keys.html). A entrada precisa ter o tamanho esperado e um ETag forte e não vazio. A leitura solicita exatamente essa chave com `If-Match`. Um arquivo vazio não exige baixar bytes.
+
+Se a pasta tiver várias páginas, a busca antes da leitura pode parar na página que contém a chave. Esse resultado parcial não alimenta o cache. A consulta anterior ao envio e a última conferência da pasta continuam até a página final. O laboratório usa seis páginas com o arquivo na primeira, terceira ou última e testa uma duplicata, uma grafia equivalente em Unicode e um token repetido mesmo depois de o arquivo aparecer.
 
 A verificação final percorre todas as pastas. O Mountly rejeita a ausência de um componente, um arquivo no lugar de uma pasta ou uma grafia diferente. O tamanho, a data e a versão devem continuar iguais. A prova guarda um diário em cada recusa, reabre o registro e confere os bytes salvos. Para um arquivo a três níveis da raiz, com uma página por pasta, o laboratório exige quatro listagens antes do envio, uma antes da leitura e quatro na confirmação. As cópias em lote mantêm as próprias verificações de prefixo.
 
@@ -2300,6 +2302,8 @@ MOUNTLY_REVIEW_COST=12 MOUNTLY_REVIEW_SIBLINGS=1010 MOUNTLY_REVIEW_OPTIMIZED=1 \
 ```
 
 O primeiro número define quantos arquivos novos enviar por pasta (1 a 500), o segundo quantos já existem em cada uma (1 a 5.000). O servidor temporário recebe duas pastas com profundidades diferentes. A execução sem `MOUNTLY_REVIEW_OPTIMIZED` usa o build de depuração. `REVIEW_COST` separa a preparação do envio, conta chamadas por operação, bytes do corpo recebidos e enviados, CPU do processo em microssegundos, pico acumulado de RSS em bytes e duração. O tempo de preparar o servidor fica fora dessas medições.
+
+Com ao menos 1.000 objetos anteriores por pasta, `S3_PAGE_WRITE` mede também a criação e a substituição individuais de um arquivo no início e de outro no fim da listagem do MinIO. A contagem separa as páginas antes do envio, a busca antes da releitura e a verificação final. O cliente Python compara todos os ETags anteriores, a lista de chaves e os bytes de cada arquivo enviado. Para cruzar o limite de 2.000 entradas na primeira criação, use `MOUNTLY_REVIEW_SIBLINGS=1998` e `MOUNTLY_REVIEW_COST=2`.
 
 A checagem estabelece um teto de listagens em função da profundidade e das páginas necessárias, exige um PUT e um GET por arquivo novo e recusa tráfego de conteúdo durante a preparação. Um cliente independente percorre todas as páginas, compara as chaves e os ETags anteriores, relê amostras dos originais e verifica todos os bytes novos. O ensaio com `MOUNTLY_EXPLORER=1` também cobre mudanças no ancestral antes do PUT e logo após a leitura de confirmação.
 

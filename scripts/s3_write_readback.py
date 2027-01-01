@@ -48,7 +48,8 @@ class Case:
             expected = before
         assert self.operations == expected, (self.name, self.operations, expected)
 
-    def listing(self, prefix):
+    def listing(self, prefix, token=""):
+        assert not token
         n = self.prefixes.index(prefix)
         self.operations.append(n)
         rows = ""
@@ -88,6 +89,57 @@ class Case:
             rows = self.contents(key, size, tag)
         return (f"<ListBucketResult><Name>readback</Name><Prefix>{prefix}</Prefix>"
                 f"<Delimiter>/</Delimiter>{rows}<IsTruncated>false</IsTruncated></ListBucketResult>").encode()
+
+
+class Paged(Case):
+    """Require complete preflight and final walks, including pages after the target."""
+    count = 6
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.hit = self.count if "last" in name else 3 if "middle" in name else 1
+        self.confirming = False
+
+    def listing(self, prefix, token=""):
+        n = self.prefixes.index(prefix)
+        if n != self.depth:
+            assert not token
+            if not n and self.published:
+                self.confirming = True
+            return super().listing(prefix)
+        page = 1 if not token else int(token.removeprefix("page: ").removesuffix("+/="))
+        assert (not token or token == f"page: {page}+/=") and 1 <= page <= self.count
+        self.operations.append(f"P{page}")
+        following = f"page: {page + 1}+/=" if page < self.count else ""
+        if self.published and not self.confirming and "earlyloop" in self.name and page == 2:
+            following = token
+        label = ("a" if page <= self.hit else "z") + str(page)
+        rows = self.contents(prefix + label, 17, '"other"')
+        if self.published and page == self.hit:
+            rows += self.contents(self.key, len(self.data), '"revision-1"')
+        if self.confirming and page == self.count:
+            if "latealias" in self.name:
+                other = prefix + unicodedata.normalize("NFD", "résumé +.bin")
+                rows += self.contents(other, len(self.data), '"revision-1"')
+            elif "lateduplicate" in self.name:
+                rows += self.contents(self.key, len(self.data), '"revision-1"')
+            elif "lateloop" in self.name:
+                following = token
+        truncated = "true" if following else "false"
+        return (f"<ListBucketResult><Name>readback</Name><Prefix>{prefix}</Prefix>"
+                f"<Delimiter>/</Delimiter>{rows}<IsTruncated>{truncated}</IsTruncated>"
+                f"<ContinuationToken>{token}</ContinuationToken>"
+                f"<NextContinuationToken>{following}</NextContinuationToken></ListBucketResult>").encode()
+
+    def verify(self):
+        pages = [f"P{n}" for n in range(1, self.count + 1)]
+        walk = list(range(self.depth)) + pages
+        expected = walk + ["PUT"]
+        if "earlyloop" in self.name:
+            expected += pages[:2]
+        else:
+            expected += pages[:self.hit] + (["GET"] if self.data else []) + walk
+        assert self.operations == expected, (self.name, self.operations, expected)
 
 
 class Server(ThreadingHTTPServer):
@@ -133,10 +185,11 @@ class Service(BaseHTTPRequestHandler):
             prefix = query["prefix"][0]
             case = self.server.cases[prefix.split("/")[1]]
             assert url.path == "/readback/"
+            token, = query.pop("continuation-token", [""])
             assert query == {"list-type": ["2"], "delimiter": ["/"], "prefix": [prefix]}
             if self.server.delay:
                 time.sleep(self.server.delay)
-            return self.reply(200, case.listing(prefix), **{"Content-Type": "application/xml"})
+            return self.reply(200, case.listing(prefix, token), **{"Content-Type": "application/xml"})
 
         case = self.file()
         assert case.published and not case.read
@@ -164,7 +217,9 @@ def main():
     if not __debug__:
         parser.error("Enable assertions")
     scenarios = ["good0", "good3", "good6", "emptygood3"]
+    scenarios += ["goodpagedfirst2", "goodpagedmiddle2", "goodpagedlast2", "emptygoodpagedfirst2"]
     if not args.delay_ms:
+        scenarios += ["pagedearlyloopmiddle2", "pagedlateduplicate2", "pagedlatealias2", "pagedlateloop2"]
         scenarios += ["absent3", "file3", "alias3", "moved3", "tamper3", "changed3",
                       "sibling3", "different3", "foreign3", "noversion3", "emptynoversion3",
                       "blank3", "weak3", "emptyblank3"]
@@ -175,7 +230,7 @@ def main():
         command.append("--skip-build")
     with Server(("127.0.0.1", 0), Service) as server:
         server.failed = False
-        server.cases = {name: Case(name) for name in scenarios}
+        server.cases = {name: (Paged(name) if "paged" in name else Case(name)) for name in scenarios}
         server.delay = args.delay_ms / 1000
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()

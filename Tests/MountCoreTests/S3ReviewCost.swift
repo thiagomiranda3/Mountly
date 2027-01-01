@@ -83,5 +83,46 @@ func reviewedS3Cost() async throws {
     try measure("prepare")
     try await prepared.send(control: DownloadControl(), recordingAt: records)
     try measure("send")
+    if siblings >= 1000 {
+      try await verifyPagedWrites(storage, in: folder, local: local, existing: siblings + count)
+    }
+  }
+}
+
+/// Probe the first and last pages of the directories already prepared by
+/// the review fixture. Neither server order nor a partial page is enough
+/// to acknowledge a write. Python reopens every probe independently.
+private func verifyPagedWrites(
+  _ storage: Storage, in parent: String, local: URL, existing: Int
+) async throws {
+  let depth = parent.remoteParts.count
+  var count = existing
+  let file = local.appending(component: "page-probe")
+  defer { try? FileManager.default.removeItem(at: file) }
+  for name in ["a-first.bin", "z-last.bin"] {
+    var prior: Entry?
+    for operation in ["create", "replace"] {
+      let body = Data((operation + "/" + name).utf8)
+      try body.write(to: file, options: .atomic)
+      let key = parent.appendingRemote(name)
+      let digest = try fileDigest(file)
+      let before = storage.transportHealth.operations
+      let oldPages = (count + 999) / 1000
+      let written = try await storage.apply(.put(file, prior), to: key, expected: digest)
+      let after = storage.transportHealth.operations
+      if prior == nil { count += 1 }
+      let newPages = (count + 999) / 1000
+      let probe = name == "a-first.bin" ? 1 : newPages
+      let lists = after["LIST", default: 0] - before["LIST", default: 0]
+      let puts = after["PUT", default: 0] - before["PUT", default: 0]
+      print(
+        "S3_PAGE_WRITE", parent, name, operation, lists, "before", oldPages, "candidate", probe,
+        "after", newPages)
+      #expect(puts == 1)
+      #expect(lists == 2 * depth + oldPages + probe + newPages)
+      let acknowledged = try #require(written)
+      try #require(acknowledged.size == Int64(body.count) && acknowledged.versioned)
+      prior = acknowledged
+    }
   }
 }

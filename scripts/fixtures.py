@@ -1273,14 +1273,18 @@ async def main():
             observed = {item["Key"]: item["ETag"] for page in pages for item in page.get("Contents", [])}
             expected = {folder + f"new-{index:04d}": f"payload-new-{index:04d}".encode()
                         for folder in review_folders for index in range(review_count)}
+            if siblings >= 1000:
+                expected.update({folder + name: f"replace/{name}".encode()
+                                 for folder in review_folders for name in ("a-first.bin", "z-last.bin")})
             assert set(observed) == set(previous) | set(expected)
+            created = len(expected)
             assert all(observed[key] == tag for key, tag in previous.items())
             for folder in review_folders:
                 for index in {0, siblings // 2, siblings - 1}:
                     expected[folder + f"prior-{index:04d}"] = f"retained-{index}".encode()
             for key, body in expected.items():
                 assert s3.get_object(Bucket="mountly-test", Key=key)["Body"].read() == body
-            print(f"PASS reviewed S3 cost, {len(previous)} prior keys and {2 * review_count} new files")
+            print(f"PASS reviewed S3 cost, {len(previous)} prior keys and {created} new files")
         if os.getenv("MOUNTLY_MANAGER_TEST") == "1" and result == 0:
             prefix = "review-panel/Trabalhos/"
             expected = {name: b"from Mac" for name in (

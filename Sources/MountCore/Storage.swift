@@ -1693,18 +1693,18 @@ package final class Storage: @unchecked Sendable {
         return entries[position]
       }
 
-      // S3 directory responses carry the full key, including the raw
-      // prefix checked by Listing.s3. Keep the existing delimiter and
-      // permissions. Before GET we need only this exact key and ETag.
-      // The final check always walks the entire visible tree again.
+      // Listing.s3 checks the full key in the original parent, with the
+      // usual delimiter and permissions. Before GET only that key and its
+      // validator matter. Final confirmation must walk every page again.
+      if beforeRead && !reviewing && storage.profile.kind == .s3 {
+        let candidate = try storage.remote.readbackCandidate(path)
+        try storage.checkSession(session)
+        return candidate
+      }
       var folder = ""
-      if beforeRead && storage.profile.kind == .s3 {
-        folder = parent(path)
-      } else {
-        for part in parts.dropLast() {
-          guard try require(part, in: folder).directory else { throw changed }
-          folder = folder.appendingRemote(part)
-        }
+      for part in parts.dropLast() {
+        guard try require(part, in: folder).directory else { throw changed }
+        folder = folder.appendingRemote(part)
       }
       let entry = try require(name, in: folder)
       guard !entry.directory else { throw changed }

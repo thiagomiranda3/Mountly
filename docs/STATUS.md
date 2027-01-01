@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 297
+
+**[M28 · Menos consultas em pastas grandes do S3](BUILD.md#caminho-completo-após-gravar-no-s3).** Depois de enviar um arquivo, o Mountly pode iniciar a leitura condicional assim que encontra a chave exata. As duas verificações completas da pasta foram mantidas. Com duas pastas ancestrais, seis páginas e 40 ms simulados por consulta, a contagem caiu de 22 para 17 na primeira página e para 19 na terceira. Continuou em 22 na última. Em duas rodadas, o envio na primeira página levou entre 0,77 e 0,81 s, ante 1,02 s antes da mudança.
+
+O laboratório passou em 26 casos, inclusive com o Thread Sanitizer. Uma duplicata, um nome equivalente em Unicode ou um ciclo na última página impediram a confirmação e preservaram os bytes locais. No [MinIO](BUILD.md#custo-do-envio-revisado-ao-s3), a criação e a substituição passaram em duas profundidades com 1.001 objetos por pasta e ao passar de 2.000 para 2.001 entradas. O segundo cliente releu o conteúdo enviado e conferiu os ETags de 3.996 objetos anteriores nessa última rodada. Na bateria de 2.000 operações, foi possível recuperar as 197 edições que perderam uma disputa e os diários das 48 interrupções. Nenhum PUT foi repetido.
+
 ### Compilação 296
 
 **[M311 · Conferir a saída de um volume](BUILD.md#confirmação-da-ejeção).** Depois de o Utilitário de Disco informar sucesso, o Mountly consulta a lista de montagens do kernel antes de liberar a conexão criada pelo app. Um resultado vazio ou incompleto não comprova a ejeção. Se outro volume ocupar o caminho, o app interrompe a operação. Ele não repete a ejeção. Em caso de recusa, a mensagem orienta a concluir cópias e fechar arquivos abertos caso o volume continue montado.
