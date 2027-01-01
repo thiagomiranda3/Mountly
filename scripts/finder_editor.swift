@@ -16,6 +16,17 @@ final class Editor: NSDocument {
       setxattr(url.path, revision, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
     }
     if status != 0 { throw EditorError("Failed to write revision attribute (\(errno))") }
+    let value = String(decoding: bytes, as: UTF8.self)
+    if value.hasPrefix("from editor ") {
+      let label = value.dropFirst("from editor ".count).trimmingCharacters(in: .newlines)
+      let tags = try PropertyListSerialization.data(
+        fromPropertyList: ["Edição " + label + "\n4", "Café\n6", "Sem cor"],
+        format: .binary, options: 0)
+      let written = tags.withUnsafeBytes {
+        setxattr(url.path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+      }
+      if written != 0 { throw EditorError("Failed to write tags (\(errno))") }
+    }
   }
   nonisolated static func verify(_ url: URL, _ expected: Data) throws {
     var buffer = Data(count: expected.count)

@@ -2,6 +2,7 @@
 from collections import Counter
 from pathlib import Path
 import hashlib
+import plistlib
 import re
 import subprocess
 import tempfile
@@ -141,12 +142,13 @@ def verify_editor_race(kind, target, entries):
         check({p.name: p.read_bytes() for p in together.iterdir()} == {
             leaf: draft, leaf + ".appledouble": expected[stage + "._" + leaf]},
             f"{kind} different grouped export while mounted after {label}")
+        verify_recovered_tags(together / leaf, label)
     editor_history(kind, rows, expected, history)
     verify(kind, raw, expected, placeholders="editor-race")
     print("PASS AppKit conflicts, peer, unsaved text and exported attributes", kind)
 
 
-def editor_revision(data):
+def editor_revision(data, *, intermediate=False):
     # Parse the xattr index rather than searching the raw 4 KiB block.
     # A previous revision can still appear in padding between entries.
     check(len(data) == 4096 and data.startswith(b"\x00\x05\x16\x07\x00\x02\0\0Mac OS X        ")
@@ -169,7 +171,29 @@ def editor_revision(data):
         check(name.endswith(b"\0") and name not in values, "Bad attribute name")
         values[name] = data[pos:pos + size]
         cursor = (cursor + length + 3) & ~3
-    return values.get(b"org.mountly.editor-revision\0")
+    revision = values.get(b"org.mountly.editor-revision\0")
+    if revision and revision.startswith(b"from editor "):
+        label = revision.decode().removeprefix("from editor ").rstrip("\n")
+        # The editor writes the revision before the tags. Some servers
+        # record the state between these writes as a separate backup.
+        tags = values.get(b"com.apple.metadata:_kMDItemUserTags\0")
+        check(intermediate or tags is not None, f"Missing staged tags for {label}")
+        if tags is not None:
+            check(plistlib.loads(tags) == editor_tags(label), f"Unexpected staged tags for {label}")
+    return revision
+
+
+def editor_tags(label):
+    return ["Edição " + label + "\n4", "Café\n6", "Sem cor"]
+
+
+def verify_recovered_tags(file, label):
+    raw = subprocess.check_output(
+        ["/usr/bin/xattr", "-spx", "com.apple.metadata:_kMDItemUserTags", file], text=True)
+    check(plistlib.loads(bytes.fromhex(raw)) == editor_tags(label), f"Wrong recovered tags for {label}")
+    names = subprocess.check_output(["/usr/bin/xattr", "-s", file], text=True)
+    check("org.mountly.editor-revision" not in names.splitlines(),
+          f"Copied an unrelated attribute onto {label}")
 
 
 def editor_history(kind, rows, expected, folders):
@@ -181,7 +205,7 @@ def editor_history(kind, rows, expected, folders):
             continue
         token = leaf.removeprefix(".Mountly-metadata-")
         check(kind != "S3" and path in folders and str(uuid.UUID(token)).upper() == token
-              and editor_revision(data) in folders[path], f"{kind} wrong editor history at {name!r}")
+              and editor_revision(data, intermediate=True) in folders[path], f"{kind} wrong editor history at {name!r}")
         expected[name] = data
 
 

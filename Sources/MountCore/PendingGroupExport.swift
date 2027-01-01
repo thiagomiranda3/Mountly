@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // Read only the identified journals. A new save can use the same temporary
 // path, and pending items need not all appear on the same page.
@@ -65,8 +66,11 @@ extension PendingUpload {
     guard let receipt = FinderDocumentReceipt(self), let destination = pairedDocument,
       let name = destination.remoteName
     else { throw invalid }
-    guard target.lastPathComponent.utf8.first != 46, target.pathExtension.isEmpty else {
-      throw Failure(L("Escolha uma nova pasta visível, com um nome sem extensão."))
+    let ext = target.pathExtension
+    let isPackage = !ext.isEmpty
+      && UTType(filenameExtension: ext, conformingTo: .directory)?.conforms(to: .package) == true
+    guard target.lastPathComponent.utf8.first != 46, !isPackage else {
+      throw Failure(L("Escolha um nome para uma pasta visível, sem extensão de pacote."))
     }
     let directory = id.deletingLastPathComponent()
     try folder.requireOutside(directory.deletingLastPathComponent())
@@ -81,7 +85,9 @@ extension PendingUpload {
         == state
     else { throw invalid }
     try FinderDocumentReceipt.requireAppleDouble(metadata.record.file)
-    try write([document, metadata], to: target, in: folder, invalid: invalid)
+    // Verify the visible AppleDouble first. Restore only tags read
+    // from this verified file, never an arbitrary sibling on disk.
+    try write([metadata, document], to: target, in: folder, invalid: invalid)
   }
 
   private func write(
@@ -95,6 +101,7 @@ extension PendingUpload {
     }
     do {
       let (directory, opened) = try tree.directory("")
+      var tags: RecoveredFinderTags?
       for draft in drafts {
         try Task.checkCancellation()
         try draft.check()
@@ -105,7 +112,7 @@ extension PendingUpload {
         var written: CopyStamp?
         try ExportFile(path, in: opened).copy(
           from: record.file, verifiedIdentity: { written = $0 }, digest: digest,
-          recheck: { try draft.check() })
+          restoring: tags, recheck: { try draft.check() })
         // Keep the output pinned through publication. A file added to the
         // workspace by another process must never become our attachment.
         let fd = opened.handle.fileDescriptor
@@ -122,7 +129,11 @@ extension PendingUpload {
               try CopyStamp($0) == stamp
             }) == digest, try CopyStamp(at: name, in: fd) == stamp
         else { throw invalid }
+        try tags?.verify(copy.fileDescriptor)
         try tree.record(name, name: name, in: opened, expected: .file(stamp))
+        tags =
+          record.attributesOfDocument == nil
+          ? nil : try RecoveredFinderTags.read(copy.fileDescriptor)
       }
       let snapshot = try tree.inventory()
       try tree.finish(snapshot) {

@@ -29,7 +29,9 @@ A partir da compilação 280, as novas reservas podem acompanhar a pasta e as su
 
 Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arquivo intermediário reconhecido pelo Mountly, o painel também mostra **Arquivo temporário** e o caminho de trabalho. A edição recebida fica disponível para salvar fora do volume. Confira o conteúdo do arquivo local, do documento e de qualquer temporário no servidor. Evite excluir um deles até identificar a versão que quer manter.
 
-Quando aparecer **Documento sem confirmação · com atributos do Mac**, abra **Ações → Salvar documento e atributos…**. Escolha um nome livre para uma pasta no Mac. É possível fazer isso com o volume ainda montado. A pasta contém o documento e uma cópia visível dos atributos originais, como `Relatório.txt.appledouble`. Essa cópia separada preserva os bytes recebidos. Guardá-la não reaplica etiquetas ao documento.
+Quando aparecer **Documento sem confirmação · com atributos do Mac**, abra **Ações → Salvar documento e atributos…**. Escolha um nome livre para uma pasta no Mac. É possível fazer isso com o volume ainda montado. A pasta contém o documento e uma cópia visível dos atributos originais, como `Relatório.txt.appledouble`. Essa cópia separada preserva os bytes recebidos.
+
+Em APFS e HFS+, o Mountly restaura as etiquetas reconhecidas na cópia nova. Confira os nomes e as cores em **Obter Informações** no Finder. Em outros formatos de disco e quando as etiquetas são desconhecidas, elas ficam apenas no `.appledouble`. Preserve esse arquivo se precisar de outros atributos ou de um recurso do Mac. O Mountly não altera o original nem aplica dados arbitrários ao documento.
 
 Cada tentativa de salvar tem sua própria identificação, mesmo que os caminhos temporários coincidam. Se o par estiver ocupado, incompleto ou divergente, a pasta não será publicada. Para conferir o conteúdo individual, use **Salvar apenas o documento…** e **Salvar atributos…** nas respectivas linhas. As duas pendências ficam disponíveis após a exportação. O Mountly não reenvia esses arquivos ao servidor.
 

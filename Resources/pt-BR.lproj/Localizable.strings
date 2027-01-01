@@ -2005,8 +2005,8 @@
 "Documento sem confirmação · com atributos do Mac" = "Documento sem confirmação · com atributos do Mac";
 "Atributos do Mac · arquivo AppleDouble" = "Atributos do Mac · arquivo AppleDouble";
 "Atributos" = "Atributos";
-"Escolha uma nova pasta visível, com um nome sem extensão." = "Escolha uma nova pasta visível, com um nome sem extensão.";
-"Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas." = "Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas.";
+"Escolha um nome para uma pasta visível, sem extensão de pacote." = "Escolha um nome para uma pasta visível, sem extensão de pacote.";
+"Crie uma pasta local para o documento e o arquivo .appledouble. Em APFS e HFS+, o Mountly restaura as etiquetas reconhecidas. As pendências serão mantidas." = "Crie uma pasta local para o documento e o arquivo .appledouble. Em APFS e HFS+, o Mountly restaura as etiquetas reconhecidas. As pendências serão mantidas.";
 "Salve o documento e o arquivo .appledouble juntos em uma nova pasta." = "Salve o documento e o arquivo .appledouble juntos em uma nova pasta.";
 "O arquivo .appledouble contém os atributos, sem o texto do documento." = "O arquivo .appledouble contém os atributos, sem o texto do documento.";
 "Salvar documento e atributos…" = "Salvar documento e atributos…";

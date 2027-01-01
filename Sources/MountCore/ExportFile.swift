@@ -129,8 +129,10 @@ package struct ExportFile: Sendable {
     from source: URL?, verifiedIdentity: ((CopyStamp) -> Void)? = nil,
     digest: Data, metadata: Bool = false,
     inspected: EditSession.InspectedFile? = nil,
+    restoring tags: RecoveredFinderTags? = nil,
     recheck: () throws -> Void = {}
   ) throws {
+    guard tags == nil || (!metadata && !isExFAT) else { throw FinderDocumentReceipt.invalid }
     var input: Int32?
     var requiredBytes: Int64 = 0
     defer { if let input { close(input) } }
@@ -154,6 +156,7 @@ package struct ExportFile: Sendable {
         try Self.stream(input, to: file.fileDescriptor, flags: flags)
         if isExFAT && metadata { try Self.copyDates(from: input, to: file.fileDescriptor) }
       }
+      try tags?.install(file.fileDescriptor)
     } verify: { file in
       guard try fileDigest(descriptor: file.fileDescriptor, accepting: { _ in true }) == digest
       else { throw Failure(L("Arquivo modificado durante a cópia."), 412) }
@@ -162,6 +165,7 @@ package struct ExportFile: Sendable {
           from: input, to: file.fileDescriptor, expected: inspected?.attributes)
         try inspected?.recheck(descriptor: input)
       }
+      try tags?.verify(file.fileDescriptor)
       try recheck()
       // A containing package must recognize the inode that we verified
       // on the open handle even after the file has acquired its final name.

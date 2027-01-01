@@ -371,7 +371,7 @@ def run_documents(remote, base, *, appkit=False):
             require(client.get_bucket_versioning(Bucket="mountly-test").get("Status") == "Enabled",
                     "The test bucket must have versioning enabled")
     if appkit:
-        from finder_roundtrip import EDITOR_CONFLICTS, editor_revision, prepare_editor
+        from finder_roundtrip import EDITOR_CONFLICTS, editor_revision, prepare_editor, verify_recovered_tags
         prepare_editor(base)
         destinations = {key: key + "/" + leaf for key, leaf in EDITOR_CONFLICTS.items()}
         sources = {key: key + "/Report.txt" for key in destinations}
@@ -453,6 +453,7 @@ def run_documents(remote, base, *, appkit=False):
             require({p.name: p.read_bytes() for p in together.iterdir()} == {
                 leaf: drafts[key], leaf + ".appledouble": metadata[key]},
                 f"Unexpected grouped recovery for {name}")
+            verify_recovered_tags(together / leaf, key)
             exported = exported.with_suffix(".txt")
         require(exported.read_bytes() == drafts[key], f"Wrong copy exported for {name}")
     for temp, expected in staged.items():

@@ -116,7 +116,7 @@ extension Manager {
     let suggested = L("Recuperado") + " - " + stem
     panel.nameFieldStringValue = validComponent(suggested) ? suggested : L("Recuperado")
     panel.message = L(
-      "Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas.")
+      "Crie uma pasta local para o documento e o arquivo .appledouble. Em APFS e HFS+, o Mountly restaura as etiquetas reconhecidas. As pendências serão mantidas.")
     return panel
   }
 

@@ -8,7 +8,13 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC26 · Em desenvolvimento
+## RC26 · Em validação
+
+### Compilação 287
+
+**[M310 · Etiquetas na cópia recuperada](RECOVERY.md#gravação-interrompida-no-editor).** Ao salvar o documento e os atributos juntos em APFS ou HFS+, o Mountly restaura as etiquetas reconhecidas no novo arquivo e confere os nomes e as cores antes de publicar a pasta. A leitura para localizar as etiquetas está limitada aos primeiros 64 KiB da cópia de atributos já conferida. A verificação da cópia integral continua obrigatória. O Mountly mantém os demais atributos e o recurso no arquivo `.appledouble`. Nomes como `Relatório.v2` são aceitos para a pasta de recuperação. Extensões que o Mac usa para pacotes, como `.rtfd`, são recusadas.
+
+A suíte local passou com 959 testes. Em três rodadas com quatro conflitos por serviço, os seis serviços preservaram a versão concorrente. O macOS leu os nomes das três etiquetas na cópia exportada e uma conferência externa com `xattr` verificou as cores. Isso inclui os escritores no Docker. Os testes com formatos desconhecidos, índices incompletos, alteração de etiquetas durante a publicação e um recurso de mais de 512 KiB confirmaram que os bytes da edição e do arquivo de atributos continuaram disponíveis. O painel passou em português e inglês.
 
 ### Compilação 286
 
@@ -63,6 +69,8 @@ O AppKit confirmou 20 criações, 28 recusas e 56 reaberturas com novo perfil. P
 ## RC25 · Publicada em 31 de dezembro de 2026
 
 [Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.25). A revisão `480ac42` passou na validação local de 88 minutos e 30 segundos e no GitHub Actions. A rodada incluiu 921 testes Swift, o Thread Sanitizer, salvamentos interrompidos, conflitos com outro escritor e a interface em português e inglês. O ensaio de expansão de disco ficou de fora por exigir 129 GiB livres. O DMG baixado do GitHub coincidiu byte a byte com a imagem verificada localmente.
+
+**[Processo instalado](BUILD.md#medir-o-aplicativo-instalado).** Na RC25, em 30 minutos de repouso sem volumes montados pelo aplicativo instalado, o processo acumulou 0,201 s de CPU, média de 0,0111% de um núcleo. A memória física passou de 19,05 para 19,06 MiB, com pico de 21,69 MiB desde a inicialização. O conjunto residente terminou em 49,34 MiB. Foram 52 ativações por interrupção e zero bytes lidos e gravados nos contadores do processo. Os auxiliares do sistema e as instâncias do laboratório ficam fora dessa medição.
 
 No laboratório, a listagem de um servidor WebDAV muito lento atrasou a verificação da montagem em uma pasta temporária sob `/private`. A correção da consulta de caminho entra na RC26.
 

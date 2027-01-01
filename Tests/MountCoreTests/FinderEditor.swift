@@ -86,6 +86,10 @@
             path: "Together-\(p.kind.rawValue)-\(parent(name))", directoryHint: .isDirectory)
           try await RecoveryIO.perform(for: p.id) {
             try item.exportDocument(to: target, in: folder)
+            let output = target.appending(path: try #require(name.remoteName))
+            let values = try output.resourceValues(forKeys: [.tagNamesKey])
+            let labels = try #require(values.tagNames)
+            #expect(Set(labels) == ["Edição " + parent(name), "Café", "Sem cor"])
           }
         }
         print("PASS live editor recovery", p.kind.rawValue, pending.count)

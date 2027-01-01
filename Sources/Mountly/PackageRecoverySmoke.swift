@@ -113,7 +113,10 @@
           model.alert = nil
           try fm.removeItem(at: url)
         } else if document {
-          guard model.alert == nil, try Data(contentsOf: url.appending(path: name)) == content,
+          let recovered = url.appending(path: name)
+          let values = try recovered.resourceValues(forKeys: [.tagNamesKey])
+          guard model.alert == nil, Set(values.tagNames ?? []) == ["Projetos", "Mês"],
+            try Data(contentsOf: recovered) == content,
             try Data(contentsOf: url.appending(path: name + ".appledouble")) == files["._" + name]
           else { throw Failure(model.alert ?? "Document or attributes differ") }
         } else {
@@ -130,7 +133,7 @@
       }
       print(
         document
-          ? "PASS recovery panel document, cancellation, duplicate, name conflict, text and attributes"
+          ? "PASS recovery panel document, cancellation, duplicate, name conflict, text, tags and attributes"
           : "PASS recovery panel RTFD hidden setup, cancellation, duplicate, name conflict, text and attachment"
       )
     }

@@ -60,7 +60,7 @@
       #expect(metadata.attributesCopyName == "A.txt.appledouble")
       #expect(!item.canRecover && !metadata.canRecover)
       #expect(item.description != metadata.description)
-      let target = root.appending(path: "Recovered \(index)")
+      let target = root.appending(path: "Recovered.v\(index)")
       #expect(throws: Failure.self) { try metadata.exportDocument(to: target, in: folder) }
       try item.exportDocument(to: target, in: folder)
       let expected = Data((index == 0 ? "first" : "second").utf8)
@@ -213,5 +213,115 @@
         #expect(stage.take()?.folder == drafts.attributes.folder)
       }
     }
+  }
+
+  private let tagLabels = ["Rascunho\n2", "🟣", "Mês\n6"]
+
+  private func tagged(_ values: Any) throws -> Data {
+    let data = try PropertyListSerialization.data(
+      fromPropertyList: values, format: .binary, options: 0)
+    return checkpointSample(key: RecoveredFinderTags.key, payload: data)
+  }
+
+  @Test func finderDocumentRecoveryDecodesOnlyRecognizedLabels() throws {
+    let initial = try tagged(tagLabels)
+    func accepts(_ value: Data) -> Bool {
+      RecoveredFinderTags.decode(value, size: Int64(value.count)) != nil
+    }
+    #expect(accepts(initial))
+    #expect(!accepts(checkpointSample()))
+    #expect(
+      !accepts(checkpointSample(key: RecoveredFinderTags.key, payload: Data("not a plist".utf8))))
+    #expect(!accepts(try tagged(["integer": 123])))
+    #expect(!accepts(try tagged([Int(1), Int(2)])))
+    for invalid in [
+      [], [""], ["bad\n8"], ["dup\n2\n4"], ["\n3"], ["bad\u{0}"], ["bad\r"],
+      [String(repeating: "f", count: 256)], Array(repeating: "Tag", count: 129),
+    ] {
+      #expect(!accepts(try tagged(invalid)))
+    }
+    for pos in [0, 4, 26, 38, 42, 46, 84, 92, 96, 100, 104, 116, 120, 124, 128, 129, 130, 131] {
+      var data = initial
+      data[pos] = 0xFF
+      #expect(!accepts(data), "Unsupported byte \(pos)")
+    }
+    for count in [0, 50, 116, 119, 120, 155, 3810, 4095] {
+      #expect(!accepts(initial.prefix(count)))
+    }
+    // A tag index offset cannot select a previous value left in padding.
+    var stale = initial
+    stale[123] &+= 4
+    #expect(!accepts(stale))
+    var remaining = initial
+    remaining[127] &-= 1
+    #expect(!accepts(remaining))
+    var large = initial
+    large.append(Data(repeating: 0, count: RecoveredFinderTags.limit))
+    #expect(!accepts(large))
+  }
+
+  @Test func finderDocumentRecoveryRestoresOnlyTagsFromASealedRevision() async throws {
+    let root = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try await LocalCopyFolder.inspect(root)
+    var taggedFile = try tagged(tagLabels)
+    // A large resource fork stays in the raw export. Reading the tags
+    // should only require the beginning of that verified file.
+    let extra = 512 * 1024
+    taggedFile.append(Data(repeating: 0x4D, count: extra))
+    withUnsafeBytes(of: UInt32(extra + 286).bigEndian) {
+      taggedFile.replaceSubrange(46..<50, with: $0)
+    }
+    let (record, metadata) = try Drafts(root, body: taggedFile).records()
+    let target = root.appending(path: "A")
+    try record.exportDocument(to: target, in: folder)
+    let restored = target.appending(path: "A.txt")
+    let visible = target.appending(path: "A.txt.appledouble")
+    #expect(try Data(contentsOf: restored) == Data("edited".utf8))
+    #expect(try Data(contentsOf: visible) == taggedFile)
+    #expect(try Data(contentsOf: metadata.file) == taggedFile)
+    let values = try restored.resourceValues(forKeys: [.tagNamesKey])
+    #expect(Set(values.tagNames ?? []) == ["Rascunho", "🟣", "Mês"])
+    #expect(getxattr(restored.path, "com.apple.ResourceFork", nil, 0, 0, XATTR_NOFOLLOW) < 0)
+    let tag = try #require(
+      RecoveredFinderTags.decode(taggedFile.prefix(4096), size: Int64(taggedFile.count)))
+    let handle = try FileHandle(forUpdating: restored)
+    defer { try? handle.close() }
+    try tag.verify(handle.fileDescriptor)
+    #expect(throws: POSIXError.self) { try tag.install(handle.fileDescriptor) }
+    try tag.verify(handle.fileDescriptor)
+  }
+
+  @Test func finderDocumentRecoveryLeavesUnsupportedTagsInTheRawExport() async throws {
+    let root = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try await LocalCopyFolder.inspect(root)
+    let malformed = try tagged(["Invalid\n9"])
+    let (record, _) = try Drafts(root, body: malformed).records()
+    let target = root.appending(path: "B")
+    try record.exportDocument(to: target, in: folder)
+    let restored = target.appending(path: "A.txt")
+    let visible = target.appending(path: "A.txt.appledouble")
+    #expect(try Data(contentsOf: visible) == malformed)
+    #expect(getxattr(restored.path, RecoveredFinderTags.key, nil, 0, 0, XATTR_NOFOLLOW) < 0)
+    #expect(try Data(contentsOf: restored) == Data(contentsOf: record.file))
+  }
+
+  @Test func finderDocumentRecoveryRefusesAChangeToStagedTagsBeforePublication() async throws {
+    let root = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try await LocalCopyFolder.inspect(root)
+    let (record, metadata) = try Drafts(root, body: tagged(tagLabels)).records()
+    let target = root.appending(path: "Changed")
+    let hook: @Sendable (ExportFile.Point, URL) throws -> Void = { point, path in
+      guard case .published = point, path.lastPathComponent == "A.txt" else { return }
+      try #require(removexattr(path.path, RecoveredFinderTags.key, XATTR_NOFOLLOW) == 0)
+    }
+    ExportFile.$intercept.withValue(hook) {
+      _ = #expect(throws: Failure.self) { try record.exportDocument(to: target, in: folder) }
+    }
+    #expect(!FileManager.default.fileExists(atPath: target.path))
+    #expect(try PendingUpload(folder: record.id) == record)
+    #expect(try PendingUpload(folder: metadata.id) == metadata)
   }
 #endif
