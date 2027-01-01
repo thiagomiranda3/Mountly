@@ -67,9 +67,15 @@ final class FinderVersions: @unchecked Sendable {
     let tag: String
     let delivery: FinderDelivery?
     fileprivate let metadata: Metadata?
+    fileprivate let read: FinderReadProofs.Identity?
 
     func matches(_ entry: Entry, on provider: Provider) -> Bool {
       guard !entry.directory, entry.etag.utf8.elementsEqual(tag.utf8) else { return false }
+      // A later folder refresh can replace the listing witness, never
+      // the size, remote spelling or timestamp of an actual GET.
+      if provider == .s3, delivery != nil, read != FinderReadProofs.Identity(entry) {
+        return false
+      }
       if entry.versioned { return true }
       return provider == .dav && entry.canCheckDAVRetention && metadata == Metadata(entry)
     }
@@ -123,7 +129,7 @@ final class FinderVersions: @unchecked Sendable {
 
   func take(
     _ path: String, ifMatch: String?, session: UInt64,
-    at now: ContinuousClock.Instant = .now
+    at now: ContinuousClock.Instant = .now, protectedS3: Bool = false
   ) throws -> Selection {
     let key = SHA256.hash(data: Data(path.utf8))
     let content = contentKey(path)
@@ -140,11 +146,15 @@ final class FinderVersions: @unchecked Sendable {
         else { throw Self.missing }
         tag = witness.tag
       }
-      let delivery = try proofs.expected(content, tag: tag, session: session, at: now)
+      let delivery = try proofs.expected(
+        content, tag: tag, session: session, at: now,
+        protectedS3: protectedS3 && !webDAV && editing)
       // A listing token is a candidate, never a precondition by itself.
       // A partial or conflicting read throws above. Only an unread file
       // may use the independent HEAD + GET path on the transport queue.
-      return Selection(tag: tag, delivery: delivery, metadata: witness?.metadata)
+      return Selection(
+        tag: tag, delivery: delivery, metadata: witness?.metadata,
+        read: delivery == nil ? nil : proofs.identity(content))
     }
   }
 }
@@ -157,7 +167,8 @@ extension Storage {
   /// Retain files indefinitely. No background sweeps and no downgrade to
   /// ordinary DELETE if a provider rejects retention or loses the reply.
   func deleteFromFinder(
-    _ path: String, ifMatch: String?, versions: FinderVersions?, conditions: HTTPConditions? = nil
+    _ path: String, ifMatch: String?, versions: FinderVersions?, conditions: HTTPConditions? = nil,
+    webDAVFS: Bool = false
   ) async throws
     -> String?
   {
@@ -169,7 +180,8 @@ extension Storage {
     guard profile.kind.web, !profile.usesLocalDisk, let versions,
       let dest = S3Trash.destination(path)
     else { throw Self.deleteBlocked }
-    let selection = try versions.take(path, ifMatch: ifMatch, session: token)
+    let selection = try versions.take(
+      path, ifMatch: ifMatch, session: token, protectedS3: webDAVFS && profile.kind == .s3)
     let tag = selection.tag
     refresh()
     let entry = try await stat(path)
@@ -179,7 +191,7 @@ extension Storage {
     let action: Change
     if profile.kind == .s3 {
       let info = try await objectInfo(path, entry: entry)
-      action = .recycleS3(dest, info)
+      action = .recycleS3(dest, info, delivered: selection.delivery)
     } else {
       action = .trashDAV(dest, entry, restoring: false, delivered: selection.delivery)
     }

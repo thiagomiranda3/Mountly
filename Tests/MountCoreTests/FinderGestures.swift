@@ -10,19 +10,30 @@
     static func finishGestureVolume(_ point: URL, bridge: Bridge, kind: Provider) async throws {
       let options = ProcessInfo.processInfo.environment
       if options["MOUNTLY_GESTURE_BUSY"] == "1" {
-        let label = kind.rawValue
-        let handle = try FileHandle(
-          forReadingFrom: point.appending(component: "Controle-" + label + ".txt"))
-        defer { try? handle.close() }
         do {
-          try await Mount.detach(point, owner: bridge)
-          Issue.record("Expected an open file to hold the mount")
-          return
-        } catch let error as Mount.CommandFailure where error.started && error.code == 1 {
-          try #require(try await Mount.presence(point, owner: bridge) == .present)
-          let contents = try handle.readToEnd()
-          try #require(contents == Data(label.utf8))
-          print("PASS busy ejection kept the original file open", label)
+          let label = kind.rawValue
+          let handle = try FileHandle(
+            forReadingFrom: point.appending(component: "Controle-" + label + ".txt"))
+          defer { try? handle.close() }
+          do {
+            try await Mount.detach(point, owner: bridge)
+            Issue.record("Expected an open file to hold the mount")
+            return
+          } catch let error as Mount.CommandFailure where error.started && error.code == 1 {
+            try #require(try await Mount.presence(point, owner: bridge) == .present)
+            let contents = try handle.readToEnd()
+            try #require(contents == Data(label.utf8))
+            print("PASS busy ejection kept the original file open", label)
+          }
+        } catch {
+          // A failed control file is a failed test. Still detach our
+          // original mount so the failure does not orphan a test volume.
+          Issue.record(error, "Could not verify a busy Finder volume")
+          switch try await Mount.presence(point, owner: bridge) {
+          case .absent: return
+          case .replaced: throw error
+          case .present: break
+          }
         }
       }
       var waits = [1, 2, 4, 8, 15, 30].makeIterator()
@@ -56,6 +67,26 @@
       }
     }
 
+    private func sameFolderControl(_ point: URL) throws {
+      for base in ["Colar", "Duplicar"] {
+        let input = point.appending(component: base + ".bin")
+        let copy = point.appending(component: base + " copy.bin")
+        try FileManager.default.copyItem(at: input, to: copy)
+      }
+    }
+
+    private func outboundControl(_ point: URL, kind: String, peer: URL, local: URL) throws {
+      for (name, folder) in [("Export-" + kind, local), ("Switch-" + kind, peer)] {
+        let file = name + ".bin"
+        try FileManager.default.moveItem(
+          at: point.appending(component: file), to: folder.appending(component: file))
+        if folder == peer {
+          try FileManager.default.copyItem(
+            at: peer.appending(component: file), to: local.appending(component: file))
+        }
+      }
+    }
+
     private func conflictControl(_ point: URL) throws {
       let files = FileManager.default
       let local = root.appending(path: "Volumes", directoryHint: .isDirectory)
@@ -82,6 +113,12 @@
       var ssh = try profile(.sftp, hidden: control, writable: true)
       bucket.name = "S3-" + bucket.id.uuidString.prefix(8)
       ssh.name = "SFTP-" + ssh.id.uuidString.prefix(8)
+      if options["MOUNTLY_GESTURE_EXTRA"] == "outbound" {
+        // Exercise both normal policies on disposable profiles. S3 keeps
+        // a recoverable original. SFTP must explicitly allow deletion.
+        bucket.protectFinderDeletes = true
+        ssh.protectFinderDeletes = false
+      }
       if options["MOUNTLY_GESTURE_EXTRA"] == "conflicts" {
         bucket.protectFinderDeletes = true
         try await mounted(bucket) { point, _ in
@@ -93,7 +130,15 @@
         try await mounted(ssh) { second, _ in
           let local = root.appending(path: "Volumes")
           let files = FileManager.default
-          if control && options["MOUNTLY_GESTURE_EXTRA"] == "selection" {
+          let extra = options["MOUNTLY_GESTURE_EXTRA"]
+          if control && extra == "same-folder" {
+            try sameFolderControl(first)
+            try sameFolderControl(second)
+          } else if control && extra == "outbound" {
+            let home = local.appending(path: "Volta", directoryHint: .isDirectory)
+            try outboundControl(first, kind: "S3", peer: second, local: home)
+            try outboundControl(second, kind: "SFTP", peer: first, local: home)
+          } else if control && extra == "selection" {
             let a = first.appending(path: "Entrada", directoryHint: .isDirectory)
             let b = second.appending(path: "Entrada", directoryHint: .isDirectory)
             try await transfer(local.appending(path: "Origem", directoryHint: .isDirectory), to: a)
@@ -108,7 +153,7 @@
             try files.copyItem(at: remote, to: copy)
             try files.copyItem(
               at: copy, to: local.appending(path: "Volta").appending(component: name))
-            if options["MOUNTLY_GESTURE_EXTRA"] == "duplicate" {
+            if extra == "duplicate" {
               let duplicate = second.appending(path: "Duplicate.bin")
               try files.copyItem(at: copy, to: duplicate)
               try files.moveItem(at: duplicate, to: second.appending(path: "Revisado.bin"))

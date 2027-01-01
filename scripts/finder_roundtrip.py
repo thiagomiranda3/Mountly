@@ -632,6 +632,8 @@ def verify(scope, entries, expected, *, placeholders=False):
             "Extract/__MACOSX/Álbum": 4, "Extract/__MACOSX/Álbum/Imagens 📸": 2,
         }
         check(retained == amounts, f"{scope} archive reservations {retained}")
+    elif placeholders == "same-folder":
+        check(retained == {"": 2}, f"{scope} unexpected duplicate reservations {retained}")
     elif placeholders == "gestures":
         amounts = {"": 2 if "Revisado.bin" in expected else 1}
         if "Entrada/" in expected:
@@ -838,6 +840,79 @@ def launch_gestures(target, env, instructions, name=""):
     run_finder(target, dict(env, MOUNTLY_GESTURE_SOURCE=name), timeout=1200).check_returncode()
 
 
+def retained_name(rows, original):
+    parent, _, name = original.rpartition("/")
+    prefix = (parent + "/" if parent else "") + "Mountly-Trash-"
+    matches = [key for key, _ in rows if key.startswith(prefix) and key.endswith("-" + name)]
+    check(len(matches) == 1, f"Expected one retained copy of {original}")
+    token = matches[0].removeprefix(prefix).removesuffix("-" + name)
+    check(str(uuid.UUID(token)).upper() == token, f"Invalid recovery name for {original}")
+    return matches[0]
+
+
+def gesture_same_folder(target, root, store, env):
+    seeds = {}
+    for kind in ("S3", "SFTP"):
+        data = bytes(range(256)) * 4096 + kind.encode()
+        seeds[kind] = {"Colar.bin": data + b"paste", "Duplicar.bin": b"duplicate" + data,
+                       f"Controle-{kind}.txt": kind.encode()}
+        put_server(root, store, kind, seeds[kind])
+    versions = {name: store.head_object(Bucket=BUCKET, Key="Finder-S3/" + name)["VersionId"]
+                for name in seeds["S3"]}
+    launch_gestures(target, env, "On both volumes, copy and paste Colar.bin into the same folder, "
+                    "then select Duplicar.bin and press Command-D.")
+    verify_gesture_local(target / "Volumes", {})
+    for kind, expected in seeds.items():
+        rows = list(observed_server(root, store, kind))
+        for stem in ("Colar", "Duplicar"):
+            copies = [key for key, _ in rows if re.fullmatch(stem + r" [^/]+\.bin", key)]
+            check(len(copies) == 1, f"Expected one duplicate of {stem} on {kind}")
+            expected[unicodedata.normalize("NFC", copies[0])] = expected[stem + ".bin"]
+        verify(kind, rows, expected, placeholders="same-folder" if kind == "SFTP" else False)
+    for name, version in versions.items():
+        current = store.head_object(Bucket=BUCKET, Key="Finder-S3/" + name)
+        check(current["VersionId"] == version, f"Rewrote original S3 version of {name}")
+    print("PASS same-folder Finder paste and duplication, four independent copies and original versions")
+
+
+def gesture_outbound(target, root, store, env):
+    home = target / "Volumes" / "Volta"
+    home.mkdir(mode=0o700)
+    stems = ("Export", "Switch")
+    seeds = {}
+    for kind in ("S3", "SFTP"):
+        seed = {f"Controle-{kind}.txt": kind.encode()}
+        for index, stem in enumerate(stems):
+            name = f"{stem}-{kind}.bin"
+            seed[name] = name.encode() + bytes(range(256)) * (4096 + index)
+        put_server(root, store, kind, seed)
+        seeds[kind] = seed
+    versions = {name: store.head_object(Bucket=BUCKET, Key="Finder-S3/" + name)["VersionId"]
+                for name in seeds["S3"]}
+    launch_gestures(target, env, "On both volumes, use Command-C and Option-Command-V to move "
+                    "Export to Volta and Switch to the other volume. Immediately copy the newly "
+                    "arrived Switch file to Volta before leaving each destination.")
+    verify_gesture_local(target / "Volumes",
+                         {"Volta/" + key: data for seed in seeds.values() for key, data in seed.items()
+                          if key.startswith(("Export-", "Switch-"))})
+    for kind, peer in (("S3", "SFTP"), ("SFTP", "S3")):
+        name = f"Switch-{peer}.bin"
+        expected = {f"Controle-{kind}.txt": kind.encode(), name: seeds[peer][name]}
+        rows = list(observed_server(root, store, kind))
+        if kind == "S3":
+            for original, version in versions.items():
+                key = "Finder-S3/" + original
+                data = store.get_object(Bucket=BUCKET, Key=key, VersionId=version)["Body"].read()
+                check(data == seeds[kind][original], f"Missing previous version of {original}")
+                if original.startswith("Controle-"):
+                    check(store.head_object(Bucket=BUCKET, Key=key)["VersionId"] == version,
+                          "Unrelated object changed")
+                    continue
+                expected[retained_name(rows, original)] = data
+        verify(kind, rows, expected, placeholders="gestures" if kind == "SFTP" else False)
+    print("PASS four outbound moves, immediate copies to Mac, exact bytes and both S3 recoveries")
+
+
 def gesture_conflicts(target, root, store, env):
     local = target / "Volumes"
     incoming = "Versão que chegou do Mac\n".encode()
@@ -857,12 +932,8 @@ def gesture_conflicts(target, root, store, env):
     copies = [key for key, _ in rows if re.fullmatch(r"Ambos/Contrato[^/]+\.txt", key)]
     check(len(copies) == 1, "Expected one more copy in Ambos")
     expected[copies[0]] = incoming
-    retained = [key for key, _ in rows if key.startswith("Substituir/Mountly-Trash-")]
-    check(len(retained) == 1, "Expected one retained original")
-    token = retained[0].removeprefix("Substituir/Mountly-Trash-")
-    check(token.endswith("-Contrato.txt") and str(uuid.UUID(token[:36])).upper() + "-Contrato.txt" == token,
-          "Invalid recovery name")
-    expected[retained[0]] = existing["Substituir/Contrato.txt"]
+    original = "Substituir/Contrato.txt"
+    expected[retained_name(rows, original)] = existing[original]
     verify("S3 conflicts", rows, expected)
     for name, revision in revisions.items():
         key = "Finder-S3/" + name
@@ -879,6 +950,10 @@ def run_gestures(target, root, store, env):
     extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
     local = target / "Volumes"
     local.mkdir(mode=0o700)
+    if extra == "outbound":
+        return gesture_outbound(target, root, store, env)
+    if extra == "same-folder":
+        return gesture_same_folder(target, root, store, env)
     if extra == "conflicts":
         return gesture_conflicts(target, root, store, env)
     check(extra in ("", "duplicate", "selection"), "Unknown Finder gesture")
@@ -971,7 +1046,10 @@ def run(base, root, store, env):
         elif mode == "editor":
             seed = {"Relatório #1.txt": b"Initial text\n"}
         elif mode == "continuation":
-            seed = continuation
+            seed = dict(continuation)
+            if kind == "S3":
+                resumed = b"R" * ((4 << 20) + 13)
+                seed.update({"Resumed.bin": resumed, "NoDigest.bin": resumed, "Peer.bin": resumed})
         elif mode == "document-tag-conflict":
             seed = {name + "/Document.txt": b"Original" for name in ATTRIBUTE_CASES if name != "fresh"}
             seed["fresh/"] = b""
@@ -1172,6 +1250,11 @@ def run(base, root, store, env):
             expected = dict(continuation)
             original = expected["Changed"]
             expected["Changed"] = original[:12] + b"l" + original[13:]
+            if kind == "S3":
+                rows = list(observed_server(root, store, kind))
+                retained = retained_name(rows, "Resumed.bin")
+                expected.update({retained: resumed, "NoDigest.bin": resumed,
+                                 "Peer.bin": resumed[:16] + b"S" + resumed[17:]})
         elif mode == "document-tag-conflict":
             try:
                 verify_attribute_conflicts(kind, target, observed_server(root, store, kind))

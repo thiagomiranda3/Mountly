@@ -407,3 +407,122 @@ private let digest = Data(SHA256.hash(data: bytes))
   try read(first)
   #expect(try versions.reviewed(first, entry: entry, session: 7)?.digest == digest)
 }
+
+// WebDAVFS reads the first blocks, cancels the full GET and later
+// reopens with If-Range and a suffix which can overlap the prefix.
+@Test func finderReadsAuthorizeOnlyProtectedS3TrashAfterVerifiedResume() throws {
+  var table = FinderReadProofs()
+  let start = ContinuousClock.now
+  func candidate(_ now: ContinuousClock.Instant) throws -> FinderDelivery? {
+    try table.expected(key, tag: entry.etag, session: 1, at: now, protectedS3: true)
+  }
+  let opening = table.begin(key, entry: entry, range: 0..<5, session: 1, at: start, editing: true)
+  var prefix = try #require(opening)
+  prefix.verifiedNativeBody(digest)
+  prefix.received(bytes.prefix(4))
+  table.end(prefix, success: false, at: start)
+  #expect(throws: Failure.self) { try candidate(start) }
+  for low in [2, 3, 2] {
+    let range = Int64(low)..<5
+    let request = table.begin(key, entry: entry, range: range, session: 1, at: start, editing: true)
+    var suffix = try #require(request)
+    #expect(throws: Failure.self) { try candidate(start) }
+    suffix.verifiedNativeBody(digest)
+    suffix.received(bytes[low...])
+    table.end(suffix, success: true, at: start)
+    #expect(throws: Failure.self) { try table.forSave(key, entry: entry, session: 1) }
+    #expect(throws: Failure.self) {
+      try table.expected(key, tag: entry.etag, session: 1, at: start)
+    }
+  }
+  let delivery = try #require(try candidate(start + .seconds(119)))
+  #expect(delivery.digest == digest)
+  #expect(delivery.ranges.map(\.range) == [0..<4, 2..<5, 3..<5])
+  for proof in delivery.ranges {
+    let contents = bytes[Int(proof.range.lowerBound)..<Int(proof.range.upperBound)]
+    #expect(proof.digest == Data(SHA256.hash(data: contents)))
+  }
+  #expect(throws: Failure.self) { try candidate(start + .seconds(120)) }
+  #expect(throws: Failure.self) {
+    try table.expected(key, tag: entry.etag, session: 2, at: start, protectedS3: true)
+  }
+}
+
+@Test func finderReadsRejectMissingOrInconsistentResumesForTrash() throws {
+  let start = ContinuousClock.now
+  for scenario in [
+    "unstaged", "noPrefix", "unknown", "gap", "short", "changed", "lost", "partial",
+    "cancelled", "expired", "otherSession", "otherETag", "conflicting", "newRead",
+  ] {
+    var table = FinderReadProofs()
+    let opening = table.begin(key, entry: entry, range: 0..<5, session: 1, at: start, editing: true)
+    var first = try #require(opening)
+    if scenario != "unstaged" { first.verifiedNativeBody(digest) }
+    if scenario != "noPrefix" { first.received(bytes.prefix(3)) }
+    table.end(first, success: false, at: start)
+    let now = start + .seconds(scenario == "expired" ? 121 : 1)
+    let low = scenario == "gap" ? 4 : 2
+    let high = scenario == "short" ? 4 : 5
+    let session: UInt64 = scenario == "otherSession" ? 2 : 1
+    let version =
+      scenario == "otherETag" ? Entry(name: "file", size: 5, etag: "\"updated\"") : entry
+    if var tail = table.begin(
+      key, entry: version, range: Int64(low)..<Int64(high), session: session, at: now, editing: true
+    ) {
+      if scenario != "unknown" {
+        tail.verifiedNativeBody(scenario == "changed" ? Data(repeating: 0, count: 32) : digest)
+      }
+      if scenario == "newRead" {
+        _ = table.begin(key, entry: entry, range: 0..<5, session: session, at: now, editing: true)
+      }
+      if scenario != "lost" {
+        tail.received(bytes[low..<(scenario == "partial" ? high - 1 : high)])
+      }
+      table.end(tail, success: scenario != "cancelled", at: now)
+    }
+    if scenario == "conflicting" {
+      let second = table.begin(key, entry: entry, range: 2..<5, session: 1, at: now, editing: true)
+      var changed = try #require(second)
+      changed.verifiedNativeBody(digest)
+      changed.received(Data(repeating: 0, count: 3))
+      table.end(changed, success: true, at: now)
+    }
+    #expect(throws: Failure.self, "\(scenario)") {
+      try table.expected(key, tag: entry.etag, session: 1, at: now, protectedS3: true)
+    }
+    #expect(throws: Failure.self) { try table.forSave(key, entry: entry, session: 1) }
+  }
+}
+
+@Test func finderReadsKeepTheOriginalS3IdentityThroughAListingRefresh() throws {
+  for resumed in [false, true] {
+    let owner = FinderVersions(editing: true)
+    let name = "Folder/Café"
+    let item = Entry(
+      name: "Café", size: 5, modified: Date(timeIntervalSince1970: 123), etag: entry.etag)
+    owner.observe(name, item, session: 1)
+    var whole = try #require(owner.beginRead(name, item, range: 0..<5, session: 1))
+    whole.verifiedNativeBody(digest)
+    whole.received(bytes.prefix(resumed ? 4 : 5))
+    owner.endRead(whole, success: !resumed)
+    if resumed {
+      var tail = try #require(owner.beginRead(name, item, range: 3..<5, session: 1))
+      tail.verifiedNativeBody(digest)
+      tail.received(bytes.suffix(2))
+      owner.endRead(tail, success: true)
+    }
+    var newer = item
+    newer.modified.addTimeInterval(1)
+    owner.observe(name, newer, session: 1)
+    let selection = try owner.take(name, ifMatch: nil, session: 1, protectedS3: true)
+    #expect(selection.matches(item, on: .s3))
+    #expect(!selection.matches(newer, on: .s3))
+    var longer = item
+    longer.size += 1
+    #expect(!selection.matches(longer, on: .s3))
+    let alias = Entry(
+      name: item.name.decomposedStringWithCanonicalMapping, size: 5, modified: item.modified,
+      etag: item.etag)
+    #expect(!selection.matches(alias, on: .s3))
+  }
+}

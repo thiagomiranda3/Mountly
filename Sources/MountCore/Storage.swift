@@ -1662,7 +1662,7 @@ package final class Storage: @unchecked Sendable {
     case mkdir, delete
     case move(String)
     case copyS3(String, Entry)
-    case recycleS3(String, S3ObjectInfo)
+    case recycleS3(String, S3ObjectInfo, delivered: FinderDelivery? = nil)
     case trashDAV(String, Entry, restoring: Bool, delivered: FinderDelivery? = nil)
   }
   /// DispatchQueue work cannot see cancellation of the calling Swift task.
@@ -1773,10 +1773,10 @@ package final class Storage: @unchecked Sendable {
     // Keep the writer lease until final remote verification is done.
     defer { withExtendedLifetime(journal) {} }
     try checkSession(token)
-    if case .recycleS3(_, let info) = change { try checkSession(info.session) }
+    if case .recycleS3(_, let info, _) = change { try checkSession(info.session) }
     var paths = [path]
     switch change {
-    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _),
+    case .move(let dest), .copyS3(let dest, _), .recycleS3(let dest, _, _),
       .trashDAV(let dest, _, _, _):
       guard !dest.isEmpty, try pathParts(dest).joined(separator: "/") == dest else {
         throw Failure(L("Destino indisponível."), 412)
@@ -2092,7 +2092,7 @@ package final class Storage: @unchecked Sendable {
         ) {
           try s.checkSession(token)
         }
-      case .recycleS3(let dest, let info):
+      case .recycleS3(let dest, let info, let delivered):
         guard s.profile.kind == .s3, !s.profile.usesLocalDisk, current == info.entry,
           info.path.utf8.elementsEqual(path.utf8),
           info.target == s.profile.recoveryTarget(path), S3Trash.original(path) == nil,
@@ -2100,7 +2100,9 @@ package final class Storage: @unchecked Sendable {
           try s.lookup(dest) == nil, try s.canonical(dest).utf8.elementsEqual(dest.utf8)
         else { throw S3Trash.unavailable }
         try s.checkSession(token)
-        try s.remote.recycle(info, to: dest) { try s.checkSession(token) }
+        try s.remote.recycle(
+          info, to: dest, delivered: delivered, reading: ReadSession(owner: s, generation: token)
+        ) { try s.checkSession(token) }
       case .copyS3(let dest, let reviewed):
         guard s.profile.kind == .s3, !reviewed.directory, reviewed.versioned,
           current == reviewed, try s.lookup(parent(dest))?.directory == true,

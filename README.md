@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC25 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.25)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em validação para a RC29** · [Pastas grandes no Finder](docs/STATUS.md#compilação-290), [conversão opcional de discos antigos](#converter-um-disco-de-edição-antigo) e [prévia offline corrigida](docs/STATUS.md#compilação-292). [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282). Veja também [como repetir uma cópia interrompida](docs/STATUS.md#compilação-283).
+**Em validação** · [Movimento pelo Finder após uma leitura interrompida](docs/STATUS.md#compilação-302), [avisos por arquivo](docs/STATUS.md#compilação-301) e [seleções entre volumes](docs/STATUS.md#compilação-300). [Pastas grandes no Finder](docs/STATUS.md#compilação-290), [conversão opcional de discos antigos](#converter-um-disco-de-edição-antigo) e [prévia offline corrigida](docs/STATUS.md#compilação-292). [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282). Veja também [como repetir uma cópia interrompida](docs/STATUS.md#compilação-283).
 
 **1.0.0-rc.25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
@@ -379,6 +379,8 @@ Em conexões de rede com escrita, **Exigir lixeira pelo Finder** protege pedidos
 | FTP, FTPS e SFTP | **Bloquear exclusões pelo Finder** recusa a remoção. Os comandos de remoção desses adaptadores não aceitam uma condição de versão. |
 
 Quando falta o identificador na requisição do Finder, a ponte exige uma versão vista na mesma sessão há menos de dois minutos. A memória desse controle é limitada a 512 registros por ponte. Sem referência válida, escolha o item em **Arquivos** e revise a operação. A proteção recusa pastas e exclusões de itens já retidos. Ela não converte uma gravação de substituição ou uma renomeação comum em exclusão.
+
+No S3 protegido, a partir da compilação 302, se o Finder interromper o download e pedir o restante, o Mountly pode concluir **Mover** depois de conferir [o conteúdo completo e os trechos enviados](docs/BUILD.md#retomada-antes-da-lixeira-protegida). Se o Finder avisar que copiou e não conseguiu excluir, confira as duas pastas antes de repetir. Uma nova tentativa pode criar outra cópia.
 
 Na conexão WebDAV protegida, a partir da compilação 146, o Mountly também compara os bytes entregues ao macOS com a leitura que antecede a remoção. Se o servidor reutilizar o mesmo identificador para outro conteúdo, o Mountly interrompe a operação antes de mover o arquivo. Uma leitura parcial, concorrente, antiga ou de outra sessão pode exigir revisão em **Arquivos**. Há espaço para até 512 registros de conteúdo por ponte. Quando o limite é atingido e o histórico precisa ser renovado, uma listagem sozinha deixa de autorizar exclusões. A conferência acontece durante o uso, sem consultas periódicas.
 

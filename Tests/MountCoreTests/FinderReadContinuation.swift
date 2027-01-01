@@ -5,6 +5,51 @@
   @testable import MountCore
 
   extension FinderRoundTrip {
+    /// Exercise a real, truncated native GET followed by the overlapping
+    /// suffixes seen in Finder. Only the dated resumes recheck the entire
+    /// staged representation. An ordinary 206 is not permission to retire it.
+    private func protectedContinuation() async throws {
+      var p = try profile(.s3, hidden: true, writable: true)
+      p.protectFinderDeletes = true
+      let storage = try Storage(Account(p, secret: "test-only"))
+      let client = try await NetworkVolume(storage, logs: root.appending(path: "journal"))
+      defer { client.stop() }
+      let native = ["User-Agent": "WebDAVFS/3.0.0"]
+      let data = Data(repeating: 0x52, count: (4 << 20) + 13)
+      for name in ["NoDigest.bin", "Peer.bin", "Resumed.bin"] {
+        let head = try await client.call("HEAD", name, native)
+        let stamp = try #require(head["Last-Modified"])
+        let prefix = 212_992
+        try await client.readPrefixAndClose(name, bytes: data, count: prefix)
+        // A short prefix alone never suffices. This also exercises a
+        // fresh witness following an unsuccessful deletion.
+        let early = try await client.call("DELETE", name, native)
+        try #require(early.status == 412, "A prefix allowed removal of \(name)")
+        for low in [prefix, 147_456] {
+          var request = native
+          request["Range"] = "bytes=\(low)-"
+          if name != "NoDigest.bin" { request["If-Range"] = stamp }
+          let tail = try await client.call("GET", name, request)
+          try #require(tail.status == 206 && tail.data == data.dropFirst(low))
+        }
+        if name == "Peer.bin" {
+          let file = root.appending(path: "Peer-After-Resume.bin")
+          var newer = data
+          newer[16] ^= 1
+          try newer.write(to: file, options: .withoutOverwriting)
+          let peer = try profile(.s3, hidden: true, writable: true)
+          try Remote(Account(peer, secret: "test-only")).call(peer.url(name), upload: file)
+          // A metadata refresh must not transfer the approval to the peer.
+          let current = try await client.call("HEAD", name, native)
+          try #require(current.status == 200)
+        }
+        let result = try await client.call("DELETE", name, native)
+        try #require(
+          result.status == (name == "Resumed.bin" ? 204 : 412), "\(name) \(result.status)")
+      }
+      print("PASS S3 protected move after native resume, prefix, ordinary suffix and peer refused")
+    }
+
     /// Replay the date-based suffix requests seen when WebDAVFS closes
     /// and immediately reopens an AppleDouble before its GET has drained.
     func exerciseContinuation(_ kind: Provider) async throws {
@@ -85,6 +130,7 @@
         }
       }
       print("NATIVE RESUME REFUSAL", kind.rawValue, refusal.status)
+      if kind == .s3 { try await protectedContinuation() }
     }
   }
 #endif

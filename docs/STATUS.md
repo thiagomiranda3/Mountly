@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.30
+# Mountly 1.0.0-rc.31
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC30 · Em desenvolvimento
+## RC31 · Em desenvolvimento
+
+### Compilação 302
+
+**[M309 · Duplicar e mover no Finder](BUILD.md#atalhos-em-uma-janela-do-finder).** Na janela do Finder, ⌘V na pasta de origem e ⌘D criaram quatro arquivos em S3 e SFTP. O servidor preservou os originais. Com ⌥⌘V, o controle por FileManager passou, mas o Finder em duas rodadas copiou do S3 para o Mac sem conseguir remover o original. Em uma delas o mesmo ocorreu entre S3 e SFTP. O macOS fechou o GET depois do envio de 786.432 bytes e consultou novamente trechos sobrepostos.
+
+**[M311 · Retomada antes da lixeira protegida](BUILD.md#retomada-antes-da-lixeira-protegida).** No S3 com histórico, a ponte guarda os resumos SHA-256 do conteúdo completo preparado para o Mac, do início enviado e das retomadas verificadas. Antes de criar a cópia recuperável, compara esses dados com uma leitura independente da origem. Faz essa comparação durante a leitura da origem que a lixeira já exigia. Também exige o nome remoto exato, o tamanho e a data da leitura original, mesmo se a listagem mais recente repetir o identificador. A retomada não aprova edição do arquivo nem remoção sem proteção.
+
+Depois da correção, duas rodadas de ⌥⌘V no Finder concluíram os quatro movimentos de S3 e SFTP para o Mac e entre os dois serviços. Cada rodada conferiu 4.194.872 bytes nos destinos, as duas versões do S3 e suas cópias na lixeira após a ejeção. A segunda repetiu ⌘C nos dois arquivos recém-chegados e ⌘V no Mac sem atualizar nem reabrir a pasta. A interface de acessibilidade do Finder exibiu uma referência temporariamente inválida no SFTP. **Obter Informações** mostrou o tamanho correto e a cópia funcionou. O perfil SFTP descartável permitia exclusão. Com o bloqueio ativo, o Mountly mantém a origem.
+
+Passaram 1.006 testes Swift e os 21 casos selecionados com Thread Sanitizer. A ponte recusou a leitura incompleta, o trecho final sem verificação do arquivo inteiro e a troca de um único byte por outro cliente antes da remoção.
+
+## RC30 · Em validação
 
 ### Compilação 301
 
@@ -70,7 +82,9 @@ Em 1º de janeiro, o gesto na sessão gráfica passou com um arquivo e com dois 
 
 Em 1º de janeiro, as janelas ocultas passaram em português e inglês. O ensaio usou uma área de transferência privada com fornecedores do AppKit e simulou a entrega assíncrona em disco. A suíte conferiu 24 arquivos em paralelo e recusou trocas de mesmo tamanho e data, links, nomes extras e callbacks tardios. No MinIO, cancelar antes do primeiro envio deixou zero itens confirmados. Após nova revisão, um cliente independente conferiu os três objetos criados e os anteriores, incluindo um conflito preservado. A primeira rodada em paralelo expôs uma espera indevida criada pelo ensaio de limpeza na fila de recuperação. Com a limpeza em sua própria fila, os 995 testes passaram. O Thread Sanitizer completou 20 testes, incluindo uma exportação mantida em espera de propósito. O primeiro ensaio com gesto real revelou uma incompatibilidade no caminho temporário, corrigida na [compilação 294](#compilação-294).
 
-## RC29 · Em validação
+## RC29 · Substituída antes da publicação
+
+A validação da compilação 292 passou nos ensaios executados. A expansão de imagem exigia 129 GiB livres e ficou sem execução. A rodada seguinte incorporou as correções do Finder.
 
 ### Compilação 292
 

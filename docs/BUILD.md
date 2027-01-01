@@ -2569,7 +2569,7 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
 
 ```sh
-for caso in selection duplicate conflicts; do
+for caso in selection duplicate conflicts same-folder outbound; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
     MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
     MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
@@ -2592,11 +2592,27 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 | `selection` | Selecione os três itens de `Origem` com ⌘A. Cole em `Entrada` no S3. Copie tudo dessa pasta para `Entrada` no SFTP. Copie a seleção do SFTP para `Volta`. Confira o documento vazio e a pasta vazia aninhada. |
 | `duplicate` | Copie `São + 50% #1.bin` para o S3, do S3 para o SFTP e do SFTP para `Volta`. No SFTP, duplique com ⌘D e renomeie a duplicata para `Revisado.bin`. |
 | `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
+| `same-folder` | No S3 e no SFTP, selecione `Colar.bin`, use ⌘C e ⌘V na própria pasta e depois duplique `Duplicar.bin` com ⌘D. Deixe o Finder escolher os nomes. |
+| `outbound` | Em cada volume, mova `Export-…` para a pasta local `Volta` com ⌘C e ⌥⌘V. Mova `Switch-…` para o outro volume com os mesmos atalhos. Ainda na pasta que recebeu o arquivo, use ⌘C nele e ⌘V em `Volta`. |
 | vazio | Faça o percurso do arquivo único, sem duplicar. |
 
 Feche só a aba de teste. Em outro terminal, crie o arquivo vazio `finish` ao lado de `ready` com `touch` no caminho indicado pelo ensaio. O prazo é de 15 minutos. A ejeção exige a identidade da montagem original. Se o Finder ainda estiver usando o volume, a rodada interativa aguarda e repete a solicitação sem forçar. O Python compara os originais, os destinos locais e os servidores após a ejeção. Em caso de erro interativo, o caminho preservado aparece no terminal. Verifique o conteúdo e as montagens antes de limpar o laboratório.
 
 O caso [de interrupção](#repetir-uma-cópia-interrompida) reproduz também a sequência de consultas da janela visível. A ponte recebe uma consulta direta entre duas aberturas e outra após o segundo fechamento. O cliente tenta excluir a reserva e preencher o mesmo destino. O teste exige a recusa da exclusão, uma gravação confirmada sem alarme indevido e a preservação da versão concorrente quando outro cliente chega antes da exclusão.
+
+O teste `outbound` configura a lixeira protegida na conta S3 de laboratório e permite a remoção no perfil descartável SFTP. Compara as quatro cópias locais e os arquivos que ficaram em cada serviço depois da ejeção. Confere diretamente as versões originais do S3 e a recuperação de cada item movido. Nenhum dos casos altera conexões configuradas no aplicativo.
+
+### Retomada antes da lixeira protegida
+
+```sh
+swift test --filter finderReads
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=continuation \
+  .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O cliente de teste interrompe o GET nativo após ler 212.992 bytes de um objeto de 4.194.317 bytes. A primeira tentativa de remoção deve ser recusada. Ele pede dois trechos até o fim, a partir de 212.992 e 147.456. No arquivo de controle, um GET parcial comum continua insuficiente. Quando o macOS retoma pela data, a ponte exige que uma leitura independente do arquivo completo corresponda ao conteúdo preparado antes da interrupção. Outra tentativa altera um byte no começo do arquivo, sem mudar o tamanho, e atualiza os metadados vistos pelo Mac antes de pedir a remoção.
+
+Apenas a retomada verificada e sem conflito pode gerar uma cópia na lixeira do S3. O início e os trechos finais precisam cobrir o conteúdo sem lacunas. Cada trecho é conferido na leitura da origem que precede a cópia. O limite é de oito trechos distintos, incluindo o primeiro. A permissão expira dois minutos depois da interrupção. A revisão do editor continua a exigir uma leitura completa. Para verificar a recusa com identificação reaproveitada, o ensaio `MOUNTLY_VERSIONS=1` usa resumos divergentes do corpo inteiro e de um trecho contido nele.
 
 ### Caminhos de origem e controles de progresso
 

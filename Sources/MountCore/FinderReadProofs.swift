@@ -24,6 +24,15 @@ struct FinderReadProofs {
     fileprivate let end: Int64
     fileprivate var next: Int64
     fileprivate var hash: SHA256
+    fileprivate var resuming = false
+    fileprivate var staged: Data?
+
+    /// A full, immutable native response, or the entire file independently
+    /// checked while preparing a dated resume. Never the hash of a suffix.
+    mutating func verifiedNativeBody(_ digest: Data) {
+      guard next == 0 || resuming, digest.count == SHA256.Digest.byteCount else { return }
+      staged = digest
+    }
 
     mutating func received(_ bytes: Data) {
       guard next >= 0, Int64(bytes.count) <= end - next else {
@@ -35,12 +44,34 @@ struct FinderReadProofs {
     }
   }
 
+  /// A protected S3 move may retain the version after WebDAVFS reopens
+  /// an interrupted download. Keep evidence of what was actually sent as
+  /// well as the identity of the complete staged file. This can never
+  /// become an editor receipt or authorize an unprotected DELETE.
+  private struct ResumedRead {
+    let staged: Data
+    let expires: ContinuousClock.Instant
+    var ranges: [DigestTransfer.RangeProof]
+
+    mutating func complete(_ reader: Reader, range: Range<Int64>) -> Bool {
+      guard reader.next == reader.end, reader.staged == staged else { return false }
+      let hash = Data(reader.hash.finalize())
+      if let prior = ranges.first(where: { $0.range == range }) {
+        return prior.digest == hash
+      }
+      // Reject excess replays. Never discard an earlier comparison.
+      guard ranges.count < FinderReadProofs.maxReplays else { return false }
+      ranges.append(.init(range: range, digest: hash))
+      return true
+    }
+  }
+
   private enum State {
     case pending(UInt64, coversFile: Bool)
     case prefix(Int64, SHA256)
     case complete
     case incomplete
-    case interrupted(sentThrough: Int64)
+    case interrupted(sentThrough: Int64, archive: ResumedRead?)
     case conflict
 
     var collecting: Bool {
@@ -56,12 +87,25 @@ struct FinderReadProofs {
     }
   }
 
-  private struct Read {
-    let session: UInt64
-    let version: Key
+  struct Identity: Equatable, Sendable {
     let size: Int64
     let name: Key
     let modified: Date
+
+    init(_ entry: Entry) {
+      size = entry.size
+      name = SHA256.hash(data: Data(entry.name.utf8))
+      modified = entry.modified
+    }
+  }
+
+  func identity(_ key: Key) -> Identity? { reads[key]?.identity }
+
+  private struct Read {
+    let session: UInt64
+    let version: Key
+    let identity: Identity
+    var size: Int64 { identity.size }
     var touched: ContinuousClock.Instant
     var state: State
     var digest: Data?
@@ -172,8 +216,7 @@ struct FinderReadProofs {
     if reads[key] == nil, !admit(key) { return nil }
     let version = SHA256.hash(data: Data(entry.etag.utf8))
     var read = Read(
-      session: session, version: version, size: entry.size,
-      name: SHA256.hash(data: Data(entry.name.utf8)), modified: entry.modified,
+      session: session, version: version, identity: Identity(entry),
       touched: now, state: .incomplete)
     let prior = take(key)
     defer { put(key, read) }
@@ -188,9 +231,7 @@ struct FinderReadProofs {
       editing || prior.state.collecting || !prior.checking.isEmpty
         || prior.touched.duration(to: now) < .seconds(120)
     {
-      guard prior.version == version, prior.size == entry.size,
-        prior.name == read.name, prior.modified == read.modified
-      else {
+      guard prior.version == version, prior.identity == read.identity else {
         read.state = .conflict
         return nil
       }
@@ -210,14 +251,18 @@ struct FinderReadProofs {
           hash: hash)
       }
       switch prior.state {
-      case .interrupted(let end)
+      case .interrupted(let end, let archive)
       where editing && range.lowerBound > 0 && range.lowerBound <= end
         && !range.isEmpty && range.upperBound == entry.size && read.checking.isEmpty:
-        // WebDAVFS can ask for the uncached suffix before reopening a
-        // freshly extracted file for chmod. Retain only the interruption.
-        // Bytes sent to the socket do not prove the cached prefix, and
-        // this range can never complete a receipt or authorize a save.
-        return nil
+        // Ordinary reopens (including ditto's chmod) retain only the
+        // interruption. A protected staged read can also collect a suffix
+        // for an independent comparison before moving to S3 trash.
+        guard let archive, now < archive.expires else { return nil }
+        serial &+= 1
+        read.checking.insert(serial)
+        return Reader(
+          replay: range, key: key, id: serial, end: range.upperBound, next: range.lowerBound,
+          hash: hash, resuming: true)
       case .pending, .conflict:
         read.state = .conflict
         return nil
@@ -246,6 +291,15 @@ struct FinderReadProofs {
     if let range = reader.replay {
       guard read.checking.remove(reader.id) != nil else { return }
       read.touched = now
+      if reader.resuming {
+        guard case .interrupted(let end, var archive?) = read.state else {
+          read.state = .conflict
+          return
+        }
+        let accepted = success && now < archive.expires && archive.complete(reader, range: range)
+        read.state = .interrupted(sentThrough: end, archive: accepted ? archive : nil)
+        return
+      }
       guard read.state.acceptsReplay, success, reader.next == reader.end else {
         read.state = .conflict
         return
@@ -257,9 +311,23 @@ struct FinderReadProofs {
     guard case .pending(let id, _) = read.state, id == reader.id else { return }
     read.touched = now
     guard success, reader.next == reader.end else {
-      read.state =
-        !success && reader.end == read.size && reader.next >= 0
-        ? .interrupted(sentThrough: reader.next) : .incomplete
+      guard !success, reader.end == read.size, reader.next >= 0 else {
+        read.state = .incomplete
+        return
+      }
+      var archive: ResumedRead?
+      if let staged = reader.staged, reader.next > 0, reader.next < read.size,
+        read.checking.isEmpty, read.blocks.isEmpty, read.ranges.isEmpty
+      {
+        guard read.digest == nil || read.digest == staged else {
+          read.state = .conflict
+          return
+        }
+        let prefix = DigestTransfer.RangeProof(
+          range: 0..<reader.next, digest: Data(reader.hash.finalize()))
+        archive = ResumedRead(staged: staged, expires: now + .seconds(120), ranges: [prefix])
+      }
+      read.state = .interrupted(sentThrough: reader.next, archive: archive)
       return
     }
     if reader.next < read.size {
@@ -275,26 +343,33 @@ struct FinderReadProofs {
     }
   }
 
-  func expected(_ key: Key, tag: String, session: UInt64, at now: ContinuousClock.Instant) throws
-    -> FinderDelivery?
-  {
+  func expected(
+    _ key: Key, tag: String, session: UInt64, at now: ContinuousClock.Instant,
+    protectedS3: Bool = false
+  ) throws -> FinderDelivery? {
     guard let read = reads[key] else {
       if history.contains(key) { throw FinderVersions.missing }
       return nil
     }
     guard read.session == session, read.touched.duration(to: now) < .seconds(120),
-      read.version == SHA256.hash(data: Data(tag.utf8)), case .complete = read.state,
-      read.checking.isEmpty, let digest = read.digest
+      read.version == SHA256.hash(data: Data(tag.utf8)), read.checking.isEmpty
     else { throw FinderVersions.missing }
+    if protectedS3, case .interrupted(_, let archive?) = read.state,
+      now < archive.expires, archive.ranges.count > 1
+    {
+      return FinderDelivery(digest: archive.staged, ranges: archive.ranges)
+    }
+    guard case .complete = read.state, let digest = read.digest else {
+      throw FinderVersions.missing
+    }
     return delivery(of: read, digest: digest)
   }
 
   /// An interrupted full GET can explain a metadata reopen by ditto.
-  /// It is never a delivery proof for save, move or trash.
+  /// The interruption alone cannot authorize a write or removal.
   func interrupted(_ key: Key, entry: Entry, session: UInt64) -> Bool {
     guard let read = reads[key], case .interrupted = read.state, read.session == session,
-      read.checking.isEmpty, !entry.directory, entry.size > 0, entry.size == read.size,
-      read.modified == entry.modified, read.name == SHA256.hash(data: Data(entry.name.utf8)),
+      read.checking.isEmpty, !entry.directory, entry.size > 0, read.identity == Identity(entry),
       read.version == SHA256.hash(data: Data(entry.etag.utf8))
     else { return false }
     return true
@@ -309,8 +384,7 @@ struct FinderReadProofs {
       if history.contains(key) { throw FinderVersions.documentChanged }
       return nil
     }
-    guard let entry, !entry.directory, read.session == session, read.size == entry.size,
-      read.modified == entry.modified, read.name == SHA256.hash(data: Data(entry.name.utf8)),
+    guard let entry, !entry.directory, read.session == session, read.identity == Identity(entry),
       read.version == SHA256.hash(data: Data(entry.etag.utf8)), case .complete = read.state,
       read.checking.isEmpty, let digest = read.digest
     else { throw FinderVersions.documentChanged }
@@ -332,8 +406,8 @@ struct FinderReadProofs {
       return
     }
     let saved = Read(
-      session: session, version: SHA256.hash(data: Data(entry.etag.utf8)), size: entry.size,
-      name: SHA256.hash(data: Data(entry.name.utf8)), modified: entry.modified,
+      session: session, version: SHA256.hash(data: Data(entry.etag.utf8)),
+      identity: Identity(entry),
       touched: now, state: .complete, digest: digest)
     put(key, saved)
   }

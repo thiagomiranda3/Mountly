@@ -365,6 +365,8 @@ final class NativeReadDelivery: Sendable {
           guard
             state.withLock({ $0.proofs.expected(path, entry: entry, session: session) }) == expected
           else { throw Failure(L("Destino modificado."), 412) }
+          // Only a dated resume has re-read and verified the entire object.
+          receipt?.verifiedNativeBody(expected)
         } else if !partial, range == 0..<entry.size,
           storage.profile.kind.web || storage.profile.kind.usesRename
             || (storage.profile.kind.cloudNetworkReader && !storage.profile.usesLocalDisk)
@@ -372,6 +374,9 @@ final class NativeReadDelivery: Sendable {
           // Bind the representation before revealing the first byte.
           // A disconnected 200 may already have populated a prefix.
           let digest = stage.digest
+          if storage.profile.kind == .s3 && storage.profile.protectFinderDeletes == true {
+            receipt?.verifiedNativeBody(digest)
+          }
           let attributes =
             entry.name.hasPrefix("._")
             && FinderAtomicCompanion.recognizes(data, size: entry.size)

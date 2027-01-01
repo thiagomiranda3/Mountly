@@ -859,7 +859,9 @@ extension Remote {
   @discardableResult func copyS3(
     _ source: String, _ dest: String, entry: Entry, from origin: Remote? = nil,
     reviewed: (digest: Data, session: Storage.ReadSession, directories: BatchDirectories)? = nil,
-    relocating: S3Relocation? = nil, moving: S3MoveRecovery? = nil, check: () throws -> Void
+    relocating: S3Relocation? = nil, moving: S3MoveRecovery? = nil,
+    finderTrash: (body: FinderDelivery, session: Storage.ReadSession)? = nil,
+    check: () throws -> Void
   ) throws -> Entry {
     let input = origin ?? self
     guard input === self || input.p.canCopyOnService(to: p) else {
@@ -882,6 +884,24 @@ extension Remote {
       guard input === self, relocating.matches(source, entry: entry, destination: dest) else {
         throw S3MoveRecovery.unconfirmed
       }
+    }
+    // For a protected Finder move, do the source half of the comparison
+    // before creating a new object. A server can reuse an ETag. Compare
+    // the actual Finder ranges as well as the full body, then require the
+    // pinned revision and the exact bytes of the new copy before removal.
+    if let finderTrash {
+      guard let relocating, reviewed == nil, moving == nil,
+        S3Trash.original(dest)?.utf8.elementsEqual(source.utf8) == true,
+        finderTrash.body.digest.count == 32
+      else { throw S3Trash.unavailable }
+      try check()
+      guard
+        try publicationDigest(
+          source, entry: entry, verifying: finderTrash.body.ranges, reading: finderTrash.session,
+          check: check) == finderTrash.body.digest
+      else { throw FinderVersions.changed }
+      try check()
+      try relocating.confirmSource(on: self)
     }
     let metadata = try relocating?.original.attributes ?? input.s3Metadata(
       input.p.url(source), matching: entry.etag, reading: reviewed?.session)
@@ -936,9 +956,9 @@ extension Remote {
       else { throw S3MoveRecovery.unconfirmed }
       try requireMovePath(dest, entry: copy, source: source, original: entry, check: check)
     } else {
-      guard
-        try input.digest(source, entry: entry, check: check)
-          == digest(dest, entry: copy, check: check),
+      let original =
+        try finderTrash?.body.digest ?? input.digest(source, entry: entry, check: check)
+      guard try digest(dest, entry: copy, check: check) == original,
         try lookup(self, dest) == copy, try lookup(input, source) == entry
       else { throw Failure(L("Cópia não confirmada.")) }
     }

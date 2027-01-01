@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -193,7 +194,27 @@ private func verifyS3Trash(_ readOnly: Account) async throws {
   #expect(await client.statistics().requests == before)
   let current = try await info(path)
   try #require(current.version == review.version)
-  try await client.apply(.recycleS3(saved, current), to: path)
+  let digest = Data(SHA256.hash(data: expected))
+  let prefix = DigestTransfer.RangeProof(
+    range: 0..<5, digest: Data(SHA256.hash(data: expected.prefix(5))))
+  let tail = DigestTransfer.RangeProof(
+    range: 3..<8, digest: Data(SHA256.hash(data: expected.suffix(5))))
+  // An ETag and two current identical copies cannot approve bytes
+  // different from those seen by the Mac. Reject before publishing.
+  for invalid in [
+    FinderDelivery(digest: Data(repeating: 0, count: 32)),
+    FinderDelivery(digest: digest, ranges: [prefix, .init(range: 3..<8, digest: digest)]),
+  ] {
+    await #expect(throws: Failure.self) {
+      try await client.apply(.recycleS3(saved, current, delivered: invalid), to: path)
+    }
+    #expect(try await content(path) == expected)
+    #expect(try await info(path).version == current.version)
+    #expect(try await client.list("").allSatisfy { $0.name != saved })
+  }
+  let read = FinderDelivery(digest: digest, ranges: [prefix, tail])
+  try await client.apply(.recycleS3(saved, current, delivered: read), to: path)
+  print("PASS refused mismatched Finder body and suffix before S3 trash, verified both ranges")
   #expect(try await content(saved) == expected)
   let revisions = try await client.history(path)
   #expect(revisions.versions.contains { $0.deleted && $0.latest })

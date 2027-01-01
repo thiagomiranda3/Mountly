@@ -33,9 +33,14 @@ package enum S3Trash {
 }
 
 extension Remote {
-  func recycle(_ info: S3ObjectInfo, to dest: String, check: () throws -> Void) throws {
+  func recycle(
+    _ info: S3ObjectInfo, to dest: String, delivered: FinderDelivery?,
+    reading session: Storage.ReadSession, check: () throws -> Void
+  ) throws {
     let path = info.path
     let entry = info.entry
+    try session.check()
+    try session.owner.checkSession(info.session)
     guard let version = info.version, !info.protected, info.state == .online,
       info == (try objectInfo(path, entry: entry, session: info.session))
     else { throw S3Trash.unavailable }
@@ -43,7 +48,9 @@ extension Remote {
     guard version.utf8.elementsEqual(pinned.version.utf8) else { throw S3Trash.unavailable }
     let operation = S3Relocation(path, entry: entry, to: dest, original: pinned)
     try check()
-    let copy = try copyS3(path, dest, entry: entry, relocating: operation, check: check)
+    let copy = try copyS3(
+      path, dest, entry: entry, relocating: operation, finderTrash: delivered.map { ($0, session) },
+      check: check)
     let saved = try objectInfo(dest, entry: copy, session: info.session)
     guard let stored = saved.version,
       let retained = try history(dest, after: nil, limit: 4).versions.first(where: { $0.latest }),

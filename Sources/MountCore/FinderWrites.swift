@@ -519,7 +519,7 @@ struct FinderWrites: Sendable {
     do {
       if let saved = try await storage.deleteFromFinder(
         path, ifMatch: conditions.singleStrongMatch, versions: versions,
-        conditions: conditions)
+        conditions: conditions, webDAVFS: webDAVFS)
       {
         events(UploadEvent(id: requestID, path: path, stage: .retained(saved)))
       }
