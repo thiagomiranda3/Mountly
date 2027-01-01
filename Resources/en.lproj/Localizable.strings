@@ -2034,3 +2034,6 @@
 "Arraste um anexo ou cole um arquivo" = "Drag an attachment or paste a file";
 "Anexos recebidos neste Mac" = "Attachments received on this Mac";
 "Anexos" = "Attachments";
+"O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo." = "macOS could not confirm ejection (%d). If the volume is still mounted, wait for copies to finish and close open files before trying again.";
+"O macOS ainda mostra um volume nesse local. Confira qual volume está montado antes de tentar ejetar de novo." = "macOS still shows a volume at this location. Check which volume is mounted before trying to eject it again.";
+"Não foi possível confirmar a ejeção. Confira os volumes montados no Utilitário de Disco antes de tentar de novo." = "Could not confirm ejection. Check mounted volumes in Disk Utility before trying again.";

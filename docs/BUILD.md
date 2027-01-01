@@ -18,6 +18,12 @@ Em uma sessão longa com muitas montagens, houve falhas de criação de processo
 
 O monitor emite um aviso a partir de 8.000 registros, de uma alta de 1.024 desde o início ou de uma alta de 512 com quatro leituras crescentes. A partir de 12.000, destaca a proximidade da faixa em que houve problemas. São sinais para acompanhar o Mac e avisar quem o usa com antecedência. A contagem pode variar com outros processos. Uma leitura ausente aparece como desconhecida. Os avisos mantêm a execução dos testes sem cota de ciclos e deixam a decisão de reiniciar o Mac com o usuário.
 
+### Confirmação da ejeção
+
+O teste `swift test --filter 'mountDeparture|mountFailureOffers'` consulta a tabela de montagens sem enviar comandos de ejeção. Confere o caso de um caminho ainda ocupado, uma URL inválida, um caminho livre e a orientação após a falha do comando. O app consulta a tabela do kernel com `getfsstat` e `MNT_NOWAIT`. Não abre pastas de rede para saber se o volume saiu.
+
+Para verificar um disco local e um volume de rede descartáveis com resposta perdida, use `MOUNTLY_MOUNT_OUTCOMES=1 python3 scripts/test_resources.py -- swift test --filter mountHelperConfirmsLostReplies`. O teste verifica a identidade do volume e exige uma única execução de cada comando. Também verifica a recusa quando outro volume ocupa o caminho.
+
 ### Pastas temporárias dos testes de montagem
 
 Quando o Python usa a pasta de sistema do usuário em `/var/folders`, os laboratórios que entram em `watching()` criam suas pastas temporárias em uma área privada sob `/private/tmp`. Isso vale também quando a verificação de uma versão já está medindo o uso de recursos. Uma pasta temporária personalizada continua valendo. O monitor mantém o `TMPDIR` dos processos filhos, pois o Swift Package Manager usa esse local para coordenar compilações concorrentes.

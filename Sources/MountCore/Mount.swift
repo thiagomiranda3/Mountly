@@ -7,12 +7,18 @@ package enum Mount {
     let code: Int32
 
     package var errorDescription: String? {
-      let format =
-        started
-        ? L(
+      let format: String
+      if !started {
+        format = L("O macOS não iniciou a ferramenta (%d).")
+      } else if operation == "diskutil eject" || operation == "diskutil unmount" {
+        format = L(
+          "O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo."
+        )
+      } else {
+        format = L(
           "O macOS não confirmou o resultado (%d). Confira o estado do volume antes de repetir a operação."
         )
-        : L("O macOS não iniciou a ferramenta (%d).")
+      }
       return operation + " · " + String(format: format, code)
     }
   }
@@ -206,7 +212,25 @@ package enum Mount {
     }
     return name == (hfs ? "hfs" : "exfat")
   }
-  package static func ejectImage(_ url: URL, owner: Bridge?) async throws {
+
+  // The helper's exit status cannot establish what is mounted now. Only
+  // release a bridge after an independent, non-blocking kernel snapshot.
+  static func confirmDeparture(_ point: URL) throws {
+    guard let mounted = try? MountTable.contains(point) else {
+      throw Failure(
+        L(
+          "Não foi possível confirmar a ejeção. Confira os volumes montados no Utilitário de Disco antes de tentar de novo."
+        ))
+    }
+    guard !mounted else {
+      throw Failure(
+        L(
+          "O macOS ainda mostra um volume nesse local. Confira qual volume está montado antes de tentar ejetar de novo."
+        ))
+    }
+  }
+
+  @concurrent package static func ejectImage(_ url: URL, owner: Bridge?) async throws {
     guard let owner, let image = owner.image else { throw DiskAttachments.unavailable }
     try checkOwner(owner, at: url)
     let point = URL(fileURLWithPath: url.path, isDirectory: true)
@@ -221,9 +245,12 @@ package enum Mount {
     }
     try checkOwner(owner, at: url)
     try await launch("/usr/sbin/diskutil", ["eject", url.path])
+    try confirmDeparture(url)
   }
-  package static func detach(_ url: URL, owner: Bridge? = nil) async throws {
+
+  @concurrent package static func detach(_ url: URL, owner: Bridge? = nil) async throws {
     try checkOwner(owner, at: url)
     try await launch("/usr/sbin/diskutil", ["unmount", url.path])
+    if owner != nil { try confirmDeparture(url) }
   }
 }

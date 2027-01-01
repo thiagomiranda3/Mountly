@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 296
+
+**[M311 · Conferir a saída de um volume](BUILD.md#confirmação-da-ejeção).** Depois de o Utilitário de Disco informar sucesso, o Mountly consulta a lista de montagens do kernel antes de liberar a conexão criada pelo app. Um resultado vazio ou incompleto não comprova a ejeção. Se outro volume ocupar o caminho, o app interrompe a operação. Ele não repete a ejeção. Em caso de recusa, a mensagem orienta a concluir cópias e fechar arquivos abertos caso o volume continue montado.
+
+Os 21 testes selecionados passaram também com o Thread Sanitizer. A suíte local passou com 998 testes. A conferência dos eventos de gravação recusou uma confirmação antiga e preservou o último estado da fila em disco. Esses ensaios consultaram a montagem do sistema sem solicitar sua ejeção. A verificação com discos descartáveis é independente.
+
 ### Compilação 295
 
 **[M316 · Separar as montagens de teste da pasta temporária do sistema](BUILD.md#pastas-temporárias-dos-testes-de-montagem).** Em 1º de janeiro, ao colar no S3 pelo teclado, o Finder mostrou zero bytes mesmo depois de o objeto inteiro chegar ao servidor de teste. A fila de cópia aguardava a sincronização de uma pasta local no Finder. A pasta temporária compartilhada continha mais de 101 mil entradas. A amostra de execução identifica a espera, mas não identifica qual pasta a causou.

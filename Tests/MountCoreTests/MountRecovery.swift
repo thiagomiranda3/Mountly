@@ -79,6 +79,31 @@ private func inventory(
   #expect(!fm.fileExists(atPath: point.path))
 }
 
+@Test func mountDepartureRequiresIndependentEvidenceOfAbsence() throws {
+  // No diskutil calls here. Reading the root entry must count as present.
+  let root = URL(filePath: "/", directoryHint: .isDirectory)
+  try #require(try MountTable.contains(root))
+  #expect(throws: Failure.self) { try Mount.confirmDeparture(root) }
+  #expect(throws: Failure.self) { try Mount.confirmDeparture(source) }
+  try Mount.confirmDeparture(
+    root.appending(path: "absent-" + UUID().uuidString, directoryHint: .isDirectory))
+}
+
+@Test func mountFailureOffersEjectionGuidanceOnlyAfterTheToolStarted() {
+  let expected = String(
+    format: L(
+      "O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo."
+    ), 1)
+  for operation in ["diskutil eject", "diskutil unmount", "diskutil image attach", "mount_webdav"] {
+    for started in [false, true] {
+      let error = Mount.CommandFailure(started: started, operation: operation, code: 1)
+      let ejection = operation == "diskutil eject" || operation == "diskutil unmount"
+      #expect(error.localizedDescription.contains(expected) == (started && ejection))
+      #expect(error.localizedDescription.contains(operation))
+    }
+  }
+}
+
 #if DEBUG
   @Test func diskAttachmentsRejectMissingServicesAndCancellation() async throws {
     let empty = try inventory()
