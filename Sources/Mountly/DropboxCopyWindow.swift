@@ -122,8 +122,8 @@ final class DropboxCopyWindow: CloudCopyWindow {
     }
   #endif
 
-  override func prepare(_ url: URL) async throws {
-    let (file, current) = try await document(url, for: .dropbox)
+  override func prepare(_ url: URL, promises: PromisedSelection? = nil) async throws {
+    let (file, current) = try await document(url, for: .dropbox, promises: promises)
     guard let address = current.dropboxCopyAddress, let folder = current.dropboxCopyFolderPath
     else { throw ProfileList.mismatch }
     folderPath = folder

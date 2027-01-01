@@ -24,6 +24,8 @@ package struct S3BatchRecord: Sendable {
     let bytes: Int64
     let witness: ClaimWitness.Identity
     let ledger: CopyNode
+    // The local path is historical. Older receipts only stored this path.
+    let attachments: Bool?
     var vault: Bool { format == 2 }
 
     /// A torn tail can only reduce the number of acknowledged uploads.
@@ -46,7 +48,10 @@ package struct S3BatchRecord: Sendable {
   package var count: Int { items.count }
   package var started: Date { header.started }
   package var bytes: Int64 { header.bytes }
-  package var source: String { header.vault ? L("Cofre local") : header.local }
+  package var source: String {
+    if header.vault { return L("Cofre local") }
+    return header.attachments == true ? L("Anexos recebidos neste Mac") : header.local
+  }
   package var prefix: String { header.prefix }
 
   package func paths(_ range: Range<Int>) -> [String] {
@@ -81,6 +86,7 @@ final class S3BatchWriter: Sendable {
     try self.init(
       profile: selection.storage.profile, prefix: selection.prefix, source: .local(selection.local),
       count: selection.files + selection.markers, bytes: selection.bytes, base: base,
+      attachments: selection.plan.selection?.receivedAttachments == true,
       items: selection.items
     ) { item in
       if item.directory && !selection.empty.contains(item.key) { return nil }
@@ -92,7 +98,7 @@ final class S3BatchWriter: Sendable {
 
   init<Items: Sequence>(
     profile: Profile, prefix: String, source: Source, count: Int, bytes: Int64, base: URL,
-    items: Items, record: (Items.Element) throws -> S3BatchRecord.Item?
+    attachments: Bool = false, items: Items, record: (Items.Element) throws -> S3BatchRecord.Item?
   ) throws {
     typealias Batch = S3BatchRecord
     guard profile.kind == .s3, (1...Batch.maximum).contains(count),
@@ -129,7 +135,8 @@ final class S3BatchWriter: Sendable {
     let metadata = Batch.Header(
       format: format, id: id, profile: profile.id, target: profile.recoveryTarget(prefix),
       prefix: prefix, local: local, started: Date(),
-      count: count, bytes: bytes, witness: witness.identity, ledger: CopyNode(info))
+      count: count, bytes: bytes, witness: witness.identity, ledger: CopyNode(info),
+      attachments: attachments ? true : nil)
 
     func store(_ value: some Encodable, as name: String) throws {
       try DiskState.write(

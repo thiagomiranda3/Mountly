@@ -142,8 +142,8 @@ import SwiftUI
     try await prepare(url)
   }
 
-  override func prepare(_ url: URL) async throws {
-    let (file, current) = try await document(url, for: .googleDrive)
+  override func prepare(_ url: URL, promises: PromisedSelection? = nil) async throws {
+    let (file, current) = try await document(url, for: .googleDrive, promises: promises)
     guard let address = current.googleDriveCopyAddress else { throw ProfileList.mismatch }
     self.address = address
     selection = file

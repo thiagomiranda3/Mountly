@@ -20,7 +20,7 @@ struct ContentReviewView: View {
         report == nil ? L("Conferir conteúdo") : L("Resultado da conferência"),
         systemImage: "doc.text.magnifyingglass"
       ).font(.title3.bold())
-      AdditionLocations(source: plan.source.label, destination: plan.destination.label)
+      AdditionLocations(source: plan.sourceLabel, destination: plan.destination.label)
       Divider()
       if let issue {
         Text(L("Verificação interrompida. Nenhum resultado parcial foi mantido."))

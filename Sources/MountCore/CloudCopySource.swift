@@ -36,6 +36,7 @@ package struct CloudCopySource: Sendable {
   let dropboxHash: Data?
   let dropboxBlocks: Data?
   private let isDriveClient: Bool
+  private var promises: PromisedSelection?
 
   func allowsGoogleDriveUpload(using registration: Data) -> Bool {
     service == .googleDrive && !isDriveClient && fingerprint != registration
@@ -47,16 +48,21 @@ package struct CloudCopySource: Sendable {
 
   package static func select(
     _ url: URL, for service: Service, excluding mounts: [URL] = [],
+    promises: PromisedSelection? = nil,
     isolation: isolated (any Actor)? = #isolation
   )
     async throws -> Self
   {
     try await RecoveryIO.readCopy(on: RecoveryIO.files, isolation: isolation) {
-      try OfflineDocument.read(url, excluding: mounts) { _, original in
+      try promises?.validate([url])
+      return try OfflineDocument.read(url, excluding: mounts) { _, original in
         let folder = try LocalCopyFolder.openOnFileQueue(url.deletingLastPathComponent())
         try OfflineDocument.requireUnmanaged(folder.volumePath, excluding: mounts)
         let file = try EditSession.RetainedCopy.openOnFileQueue(url, in: folder)
-        return try review(url, file: file, original: original, for: service)
+        var result = try review(url, file: file, original: original, for: service)
+        try promises?.validate([url])
+        result.promises = promises
+        return result
       }
     }
   }
@@ -137,14 +143,17 @@ package struct CloudCopySource: Sendable {
   /// Freeze only after approval. Compare the anonymous file with the
   /// selection, even if another writer preserved the length and date.
   func snapshot() throws -> UploadSnapshot {
-    try local.validate()
+    try check()
     let copy = try UploadSnapshot(resolved, reviewed: entry)
-    try local.validate()
+    try check()
     guard copy.digest == fingerprint, copy.size == size else { throw Self.changed }
     return copy
   }
 
-  func check() throws { try local.validate() }
+  func check() throws {
+    try promises?.validate([resolved])
+    try local.validate()
+  }
 
   // A manual comparison may follow an arbitrarily long pause on the
   // selection page. Recheck both the original descriptor and its bytes.
@@ -154,7 +163,7 @@ package struct CloudCopySource: Sendable {
     let actual = try fileDigest(descriptor: handle.fileDescriptor) {
       try CopyStamp($0) == stamp
     }
-    try local.validate()
+    try check()
     guard actual == fingerprint else { throw Self.changed }
   }
 

@@ -92,13 +92,18 @@ struct TransferPreviewView: View {
       HStack(spacing: 12) {
         if let reselect { icon("chevron.backward", L("Escolher outros itens"), reselect) }
         VStack(alignment: .leading, spacing: 7) {
-          path(L("Origem"), origin)
-          path(L("Destino"), target)
+          path(
+            L("Origem"),
+            selection?.receivedAttachments == true
+              ? L("Anexos recebidos neste Mac") : origin.label)
+          path(L("Destino"), target.label)
         }
         Spacer(minLength: 6)
         if let selection {
           Label(
-            L("Seleção do Finder") + " · " + selection.count.formatted(), systemImage: "doc.on.doc"
+            (selection.receivedAttachments ? L("Anexos") : L("Seleção do Finder"))
+              + " · " + selection.count.formatted(),
+            systemImage: selection.receivedAttachments ? "paperclip" : "doc.on.doc"
           )
           .font(.callout).lineLimit(1).fixedSize()
         } else {
@@ -157,11 +162,11 @@ struct TransferPreviewView: View {
     }
   }
 
-  private func path(_ title: String, _ folder: ComparisonFolder) -> some View {
+  private func path(_ title: String, _ label: String) -> some View {
     HStack(spacing: 8) {
       Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         .frame(width: 80, alignment: .leading)
-      Text(folder.label).lineLimit(1).truncationMode(.middle).help(folder.label)
+      Text(label).lineLimit(1).truncationMode(.middle).help(label)
         .textSelection(.enabled)
     }
   }

@@ -11,7 +11,7 @@ struct CloudCopyDropZone: View {
     HStack(spacing: 10) {
       Image(systemName: "doc").font(.title3).foregroundStyle(.tint)
       VStack(alignment: .leading, spacing: 2) {
-        Text(L("Arraste ou cole um arquivo do Finder")).fontWeight(.medium)
+        Text(L("Arraste um anexo ou cole um arquivo")).fontWeight(.medium)
         Text(
           flow.connection.kind == .dropbox
             ? L("Um arquivo local de até 1 GiB") : L("Um arquivo local de 1 byte a 1 GiB")
@@ -32,7 +32,7 @@ struct CloudCopyDropZone: View {
       if flow.acceptsDrop {
         DropArea(
           targeted: $targeted, singleFile: true, ready: { flow.acceptsDrop },
-          accept: flow.dropDocument
+          accept: flow.dropDocument, acceptPromises: flow.dropAttachment
         ) {
           if flow.acceptsDrop { flow.issue = L("Escolha apenas um arquivo local do Finder.") }
         }

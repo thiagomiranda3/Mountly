@@ -222,16 +222,30 @@ import UniformTypeIdentifiers
     return working
   }
 
-  func prepare(_ url: URL) async throws { throw ProfileList.mismatch }
+  func dropAttachment(_ drop: PromiseDrop) -> Bool {
+    guard acceptsDrop, drop.count == 1 else { return false }
+    run(L("Recebendo anexos…"), local: true) { id in
+      let files = try await drop.files()
+      guard self.isActive(id), let url = files.urls.first else { throw CancellationError() }
+      try await self.prepare(url, promises: files)
+    }
+    return working
+  }
 
-  func document(_ url: URL, for service: CloudCopySource.Service) async throws -> (
-    CloudCopySource, Account
-  ) {
+  func prepare(_ url: URL, promises: PromisedSelection? = nil) async throws {
+    throw ProfileList.mismatch
+  }
+
+  func document(_ url: URL, for service: CloudCopySource.Service, promises: PromisedSelection?)
+    async throws -> (
+      CloudCopySource, Account
+    )
+  {
     guard let manager else { throw ProfileList.mismatch }
     clear()
     activity = L("Conferindo seleção…")
     let source = try await CloudCopySource.select(
-      url, for: service, excluding: Array(manager.mounts.values))
+      url, for: service, excluding: Array(manager.mounts.values), promises: promises)
     try Task.checkCancellation()
     let current = try await account()
     try Task.checkCancellation()

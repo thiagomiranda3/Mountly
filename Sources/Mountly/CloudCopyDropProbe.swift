@@ -21,6 +21,55 @@
       }
     }
 
+    private static func checkAttachments(
+      _ panel: CloudCopyWindow, area: () async throws -> LocalDropSurface
+    ) async throws {
+      func idle() async throws {
+        for _ in 0..<200 where panel.working { try await Task.sleep(for: .milliseconds(20)) }
+        guard !panel.working, !panel.showsOutcome else {
+          throw Failure("Attachment started an upload or stalled the panel")
+        }
+      }
+      let layer = try await area()
+      try PromiseDropProbe.checkTypes(layer)
+      let many = try PromiseDropProbe.sample(["one", "two"])
+      guard !layer.acceptDrop(many), !panel.working,
+        layer.acceptDrop(try PromiseDropProbe.stalled()),
+        panel.working
+      else { throw Failure("Attachment count or busy state") }
+      await Task.yield()
+      panel.stop()
+      try await idle()
+      guard panel.selection == nil, panel.issue.isEmpty, panel.acceptsDrop else {
+        throw Failure("Cancelled attachment remained selected")
+      }
+
+      let retry = try await area()
+      guard retry.acceptDrop(try PromiseDropProbe.refused()) else {
+        throw Failure("Missing unsuccessful delivery")
+      }
+      try await idle()
+      guard panel.selection == nil, panel.issue == PromiseInbox.incomplete.message else {
+        throw Failure("An attachment error led to a selection")
+      }
+      panel.clear()
+      let ready = try await area()
+      let name = "Exemplo 📎.txt"
+      let drop = try PromiseDropProbe.sample([name])
+      guard ready.acceptDrop(drop), !ready.acceptDrop(drop), panel.working else {
+        throw Failure("Unexpected concurrent delivery")
+      }
+      try await idle()
+      guard panel.selection?.name == name,
+        panel.selection?.size == Int64("Contents of \(name)".utf8.count),
+        panel.issue.isEmpty, !panel.acceptsDrop, panel.history == nil
+      else {
+        throw Failure("The delivered attachment was not reviewed")
+      }
+      panel.clear()
+      print("PASS simulated cloud attachment, rejected batch, cancellation, error and retry")
+    }
+
     private static func exerciseDrop(
       _ panel: CloudCopyWindow, source: URL, other: URL, volume: URL, paste: Bool
     ) async throws {
@@ -55,13 +104,20 @@
         throw Failure("Missing document drop area")
       }
 
+      if !paste {
+        try await checkAttachments(panel, area: area)
+      }
       let layer = try await area()
-      try capture(contents(panel).frame(width: host.frame.width, height: host.frame.height), "cloud-drop-\(panel.connection.kind.rawValue)")
+      try capture(
+        contents(panel).frame(width: host.frame.width, height: host.frame.height),
+        "cloud-drop-\(panel.connection.kind.rawValue)")
       try input([source.absoluteString, other.absoluteString])
       let probe = try paste ? LocalPasteProbe(layer, from: board) : nil
       try probe?.checkEditing()
       try probe?.send(.menu)
-      guard !panel.working, panel.selection == nil, layer.operation(.copy, board).isEmpty, !layer.receive(.copy, board) else {
+      guard !panel.working, panel.selection == nil, layer.operation(.copy, board).isEmpty,
+        !layer.receive(.copy, board)
+      else {
         throw Failure("Selected a subset of a drop")
       }
       for value in [
@@ -115,7 +171,9 @@
         try Data(contentsOf: other) == Data("second".utf8)
       else { throw Failure("A second drop displaced the reviewed file") }
       panel.clear()
-      if paste { print("PASS Command-V on the cloud window, editing focus, menu and accessibility") }
+      if paste {
+        print("PASS Command-V on the cloud window, editing focus, menu and accessibility")
+      }
       print("PASS cloud copy AppKit drop to review, mixed/move/managed/busy/replacement refused")
     }
   }

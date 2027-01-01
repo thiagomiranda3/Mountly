@@ -8,7 +8,9 @@ package struct LocalTransferSelection: Sendable {
   let root: CopyNode
   private let entries: [String: Entry]
   private let folded: Set<String>
+  private let promises: PromisedSelection?
   package var count: Int { entries.count }
+  package var receivedAttachments: Bool { promises != nil }
 
   package static var invalid: Failure {
     Failure(L("Escolha até 256 arquivos ou pastas do mesmo diretório local, sem links."), 400)
@@ -39,18 +41,20 @@ package struct LocalTransferSelection: Sendable {
   }
 
   @concurrent package static func capture(
-    _ urls: [URL], in directory: LocalCopyFolder
+    _ urls: [URL], in directory: LocalCopyFolder, promises: PromisedSelection? = nil
   ) async throws -> Self {
     let parent = try parent(of: urls)
+    try promises?.validate(urls)
     for file in urls { try directory.requireParent(of: file) }
     let folder = try await ComparisonFolder.local(parent).pinned()
     guard case .local(let local) = folder else { throw invalid }
     let names = Set(urls.map(\.lastPathComponent))
     let entries = try read(names, in: local, root: directory.node)
     try directory.validate()
+    try promises?.validate(urls)
     return Self(
       folder: local, root: directory.node, entries: entries,
-      folded: Set(entries.keys.map(TransferPreview.folded)))
+      folded: Set(entries.keys.map(TransferPreview.folded)), promises: promises)
   }
 
   /// A direct stat on a case-insensitive volume might resolve a different
@@ -93,6 +97,7 @@ package struct LocalTransferSelection: Sendable {
 
   func current(in url: URL) throws -> [Entry] {
     guard folder.path.utf8.elementsEqual(url.path.utf8) else { throw Self.changed }
+    if let promises { try promises.validate(promises.urls) }
     let checked = try Self.read(Set(entries.keys), in: folder, root: root)
     guard checked == entries else { throw Self.changed }
     return Array(checked.values)
@@ -102,6 +107,7 @@ package struct LocalTransferSelection: Sendable {
   /// long time. Recheck the selected names before exposing the plan,
   /// without walking the entire parent a second time.
   func checkAfterListing() throws {
+    if let promises { try promises.validate(promises.urls) }
     let fd = Darwin.open(
       folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW_ANY)
     guard fd >= 0 else { throw Self.changed }

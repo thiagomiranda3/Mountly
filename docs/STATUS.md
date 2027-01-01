@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.29
+# Mountly 1.0.0-rc.30
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC30 · Em desenvolvimento
+
+### Compilação 293
+
+**[M308 · Anexos entregues ao soltar](BUILD.md#arraste-de-uma-seleção-local-para-o-mountly).** Quando outro app oferece um arquivo que só ficará disponível ao soltar, as janelas de transferência e de cópia na nuvem podem receber o anexo em uma pasta temporária privada. A entrega usa o [receptor de arquivos do AppKit](https://developer.apple.com/documentation/appkit/nsfilepromisereceiver). O Mountly prepara a prévia quando todos os nomes e arquivos conferem. Cancelar, trocar a origem ou entregar um lote incompleto impede o envio daquele lote. A confirmação continua separada.
+
+Em 1º de janeiro, as janelas ocultas passaram em português e inglês. O ensaio usou uma área de transferência privada com fornecedores do AppKit e simulou a entrega assíncrona em disco. A suíte conferiu 24 arquivos em paralelo e recusou trocas de mesmo tamanho e data, links, nomes extras e callbacks tardios. No MinIO, cancelar antes do primeiro envio deixou zero itens confirmados. Após nova revisão, um cliente independente conferiu os três objetos criados e os anteriores, incluindo um conflito preservado. A primeira rodada em paralelo expôs uma espera indevida criada pelo ensaio de limpeza na fila de recuperação. Com a limpeza em sua própria fila, os 995 testes passaram. O Thread Sanitizer completou 20 testes, incluindo uma exportação mantida em espera de propósito. O gesto completo com outro aplicativo na sessão gráfica continua no [roteiro do Finder](BACKLOG.md#experiência-nativa-do-finder-para-a-10).
 
 ## RC29 · Em validação
 

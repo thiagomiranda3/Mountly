@@ -1164,7 +1164,8 @@ async def main():
             print("PASS independent offline check of both clients and unselected files", flush=True)
         if drop_test and result == 0:
             expected = {"unchanged.txt": b"untouched", "Only me.txt": b"selected",
-                        "Selection/Read me.pdf": b"payload"}
+                        "Selection/Read me.pdf": b"payload", "Anexo 1.txt": b"attachment",
+                        "Captura 🎨.txt": b"color", "vazio.txt": b""}
             data = s3.list_objects_v2(Bucket="mountly-test", Prefix="drop-check/")
             assert not data["IsTruncated"]
             assert {it["Key"] for it in data["Contents"]} == {"drop-check/" + k for k in expected}

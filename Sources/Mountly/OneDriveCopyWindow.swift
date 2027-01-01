@@ -108,8 +108,8 @@ import SwiftUI
     }
   #endif
 
-  override func prepare(_ url: URL) async throws {
-    let (file, current) = try await document(url, for: .oneDrive)
+  override func prepare(_ url: URL, promises: PromisedSelection? = nil) async throws {
+    let (file, current) = try await document(url, for: .oneDrive, promises: promises)
     guard let address = current.oneDriveCopyAddress else { throw ProfileList.mismatch }
     self.address = address
     selection = file

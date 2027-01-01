@@ -2003,8 +2003,6 @@
 "Salvar apenas o documento…" = "Salvar apenas o documento…";
 "Salvar atributos…" = "Salvar atributos…";
 "Colar do Finder" = "Colar do Finder";
-"Arraste ou cole arquivos e pastas do Finder" = "Arraste ou cole arquivos e pastas do Finder";
-"Arraste ou cole um arquivo do Finder" = "Arraste ou cole um arquivo do Finder";
 "O nome não cabe no catálogo do disco local após a normalização do macOS." = "O nome não cabe no catálogo do disco local após a normalização do macOS.";
 "Limpeza de metadados do ZIP bloqueada · __MACOSX" = "Limpeza de metadados do ZIP bloqueada · __MACOSX";
 "O caminho contém um link ou arquivo especial. Para enviar, escolha um arquivo comum e independente." = "O caminho contém um link ou arquivo especial. Para enviar, escolha um arquivo comum e independente.";
@@ -2029,3 +2027,10 @@
 "Conversão cancelada. O disco original foi preservado." = "Conversão cancelada. O disco original foi preservado.";
 "No exFAT, pastas grandes podem parecer incompletas. Preserve a origem. Em “Uso offline”, prepare o disco inteiro e use “Comparar conteúdo”. Depois, ejete pelo Mountly e escolha “Verificar formato do disco…” no menu da conexão." = "No exFAT, pastas grandes podem parecer incompletas. Preserve a origem. Em “Uso offline”, prepare o disco inteiro e use “Comparar conteúdo”. Depois, ejete pelo Mountly e escolha “Verificar formato do disco…” no menu da conexão.";
 "Não foi possível clonar os dados locais. Esta operação requer APFS." = "Não foi possível clonar os dados locais. Esta operação requer APFS.";
+"Não foi possível receber todos os arquivos. Salve os anexos no Mac e selecione-os novamente." = "Não foi possível receber todos os arquivos. Salve os anexos no Mac e selecione-os novamente.";
+"Recebendo anexos…" = "Recebendo anexos…";
+"Arraste arquivos, pastas ou anexos" = "Arraste arquivos, pastas ou anexos";
+"Ou cole até 256 itens de uma pasta do Finder." = "Ou cole até 256 itens de uma pasta do Finder.";
+"Arraste um anexo ou cole um arquivo" = "Arraste um anexo ou cole um arquivo";
+"Anexos recebidos neste Mac" = "Anexos recebidos neste Mac";
+"Anexos" = "Anexos";

@@ -2003,8 +2003,6 @@
 "Salvar apenas o documento…" = "Save Document Only…";
 "Salvar atributos…" = "Save Attributes…";
 "Colar do Finder" = "Paste from Finder";
-"Arraste ou cole arquivos e pastas do Finder" = "Drag or paste files and folders from Finder";
-"Arraste ou cole um arquivo do Finder" = "Drag or paste a file from Finder";
 "O nome não cabe no catálogo do disco local após a normalização do macOS." = "The name is too long for the local disk catalog after macOS normalization.";
 "Limpeza de metadados do ZIP bloqueada · __MACOSX" = "ZIP metadata cleanup blocked · __MACOSX";
 "O caminho contém um link ou arquivo especial. Para enviar, escolha um arquivo comum e independente." = "The path contains a link or special file. Choose a regular, independent file to upload.";
@@ -2029,3 +2027,10 @@
 "Conversão cancelada. O disco original foi preservado." = "Conversion cancelled. The original disk has been preserved.";
 "No exFAT, pastas grandes podem parecer incompletas. Preserve a origem. Em “Uso offline”, prepare o disco inteiro e use “Comparar conteúdo”. Depois, ejete pelo Mountly e escolha “Verificar formato do disco…” no menu da conexão." = "Large exFAT folders may look incomplete. Keep the source. In “Offline use”, prepare the entire disk and use “Compare contents”. Then eject through Mountly and choose “Check disk format…” from the connection menu.";
 "Não foi possível clonar os dados locais. Esta operação requer APFS." = "Local data could not be cloned. This operation requires APFS.";
+"Não foi possível receber todos os arquivos. Salve os anexos no Mac e selecione-os novamente." = "Could not receive all files. Save the attachments on your Mac and select them again.";
+"Recebendo anexos…" = "Receiving attachments…";
+"Arraste arquivos, pastas ou anexos" = "Drag files, folders or attachments here";
+"Ou cole até 256 itens de uma pasta do Finder." = "Or paste up to 256 items from one Finder folder.";
+"Arraste um anexo ou cole um arquivo" = "Drag an attachment or paste a file";
+"Anexos recebidos neste Mac" = "Attachments received on this Mac";
+"Anexos" = "Attachments";

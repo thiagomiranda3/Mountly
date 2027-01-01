@@ -156,6 +156,7 @@ func dropSelectionS3Integration() async throws {
   print(
     "PASS drag selection, no writes before confirmation, replaced source refused and originals retained"
   )
+  try await checkPromisedS3Selection(storage, records: f.records)
 }
 
 @Test func dropSelectionRefusesSourceChangedWhileAwaitingRemote() async throws {

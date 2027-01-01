@@ -44,7 +44,7 @@ struct AdditionReviewView: View {
     VStack(alignment: .leading, spacing: 14) {
       Label(L("Copiar itens novos"), systemImage: "arrow.down.doc")
         .font(.title3.bold())
-      AdditionLocations(source: plan.source.label, destination: plan.destination.label)
+      AdditionLocations(source: plan.sourceLabel, destination: plan.destination.label)
       if let selection {
         AdditionSummary(
           files: selection.files, folders: selection.folders, bytes: selection.bytes,

@@ -33,6 +33,9 @@ package struct TransferPreview: Sendable {
   package var preserved: Int { items.count - creations - conflicts - unchecked }
   let sourceGeneration: UInt64, destinationGeneration: UInt64
   let selection: LocalTransferSelection?
+  package var sourceLabel: String {
+    selection?.receivedAttachments == true ? L("Anexos recebidos neste Mac") : source.label
+  }
   private(set) var roots = [String: CopyNode]()
   private(set) var targets = [String: CopyNode]()
 

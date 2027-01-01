@@ -8,13 +8,14 @@ import SwiftUI
   var singleFile = false
   var ready: (() -> Bool)?
   var accept: (([URL]) -> Bool)?
+  var acceptPromises: ((PromiseDrop) -> Bool)?
   var reject: (() -> Void)?
   var highlight: ((Bool) -> Void)?
   private var hovering = false
 
   override init(frame: NSRect) {
     super.init(frame: frame)
-    registerForDraggedTypes([.fileURL])
+    registerForDraggedTypes([.fileURL] + PromiseDrop.types)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel(L("Colar do Finder"))
@@ -40,7 +41,8 @@ import SwiftUI
   /// controls, sheets and any other app keep their normal shortcuts.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "v",
-      event.modifierFlags.intersection([.command, .shift, .control, .option, .function]) == .command,
+      event.modifierFlags.intersection([.command, .shift, .control, .option, .function])
+        == .command,
       canPaste
     else { return super.performKeyEquivalent(with: event) }
     if !event.isARepeat { pasteSelection(nil) }
@@ -81,9 +83,15 @@ import SwiftUI
   }
 
   func operation(_ allowed: NSDragOperation, _ board: NSPasteboard) -> NSDragOperation {
-    guard accept != nil, ready?() != false, allowed.contains(.copy),
-      board.availableType(from: [.fileURL]) != nil,
-      !singleFile || board.pasteboardItems?.count == 1
+    guard ready?() != false, allowed.contains(.copy) else { return [] }
+    if board.availableType(from: [.fileURL]) != nil {
+      guard accept != nil, let items = board.pasteboardItems,
+        (1...(singleFile ? 1 : LocalTransferSelection.limit)).contains(items.count),
+        items.allSatisfy({ $0.types.contains(.fileURL) })
+      else { return [] }
+      return .copy
+    }
+    guard acceptPromises != nil, PromiseDrop.count(on: board, single: singleFile) != nil
     else { return [] }
     return .copy
   }
@@ -102,12 +110,29 @@ import SwiftUI
     check(sender) == .copy
   }
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    receive(sender.draggingSourceOperationMask, sender.draggingPasteboard)
+    mark(false)
+    let board = sender.draggingPasteboard
+    guard operation(sender.draggingSourceOperationMask, board) == .copy else { return false }
+    if board.availableType(from: [.fileURL]) != nil { return readSelection(board) }
+    do {
+      return acceptDrop(try PromiseDrop(drag: sender, view: self, single: singleFile))
+    } catch {
+      reject?()
+      return false
+    }
+  }
+
+  func acceptDrop(_ drop: PromiseDrop) -> Bool {
+    guard ready?() != false, !singleFile || drop.count == 1, acceptPromises?(drop) == true
+    else { return false }
+    drop.start()
+    return true
   }
 
   func receive(_ allowed: NSDragOperation, _ board: NSPasteboard) -> Bool {
     mark(false)
-    guard operation(allowed, board) == .copy else { return false }
+    guard operation(allowed, board) == .copy, board.availableType(from: [.fileURL]) != nil
+    else { return false }
     return readSelection(board)
   }
 
@@ -141,6 +166,7 @@ struct DropArea: NSViewRepresentable {
   var singleFile = false
   let ready: () -> Bool
   let accept: ([URL]) -> Bool
+  let acceptPromises: (PromiseDrop) -> Bool
   let reject: () -> Void
 
   func makeNSView(context: Context) -> LocalDropSurface { LocalDropSurface(frame: .zero) }
@@ -148,6 +174,7 @@ struct DropArea: NSViewRepresentable {
     view.singleFile = singleFile
     view.ready = ready
     view.accept = accept
+    view.acceptPromises = acceptPromises
     view.reject = reject
     view.highlight = { targeted = $0 }
   }
@@ -168,14 +195,16 @@ extension Manager {
     } catch { alert = error.localizedDescription }
   }
 
-  func localSelection(_ urls: [URL], on origin: MountedOrigin) async throws
+  func localSelection(
+    _ urls: [URL], on origin: MountedOrigin, promises: PromisedSelection? = nil
+  ) async throws
     -> LocalTransferSelection
   {
     try origin.requireMounted(self)
     let parent = try LocalTransferSelection.parent(of: urls)
     let folder = try await inspectCopyFolder(parent)
     try origin.requireMounted(self)
-    let selection = try await LocalTransferSelection.capture(urls, in: folder)
+    let selection = try await LocalTransferSelection.capture(urls, in: folder, promises: promises)
     try origin.requireMounted(self)
     return selection
   }
@@ -192,6 +221,7 @@ struct LocalDropView: View {
   private struct Input {
     let id = UUID()
     let files: [URL]?
+    let drop: PromiseDrop?
   }
   @State private var request: Input?
   @State private var selected: LocalTransferSelection?
@@ -207,7 +237,10 @@ struct LocalDropView: View {
     defer { if request?.id == input.id { request = nil } }
     do {
       let urls: [URL]
-      if let files = input.files {
+      let promises = try await input.drop?.files()
+      try Task.checkCancellation()
+      guard input.id == request?.id else { return }
+      if let files = promises?.urls ?? input.files {
         urls = files
       } else {
         let panel = NSOpenPanel()
@@ -219,18 +252,25 @@ struct LocalDropView: View {
         guard try await model.chooseURL(panel, on: origin) != nil else { return }
         urls = panel.urls
       }
-      let files = try await model.localSelection(urls, on: origin)
+      let files = try await model.localSelection(urls, on: origin, promises: promises)
+      try Task.checkCancellation()
       if input.id == request?.id { selected = files }
     } catch {
       if !Task.isCancelled && request?.id == input.id { issue = error.localizedDescription }
     }
   }
 
-  @discardableResult private func choose(_ urls: [URL]?) -> Bool {
-    guard request == nil, selected == nil else { return false }
+  @discardableResult private func choose(_ urls: [URL]?, drop: PromiseDrop? = nil) -> Bool {
+    guard request == nil, selected == nil, !model.updates.staging else { return false }
+    do {
+      try origin.requireMounted(model)
+    } catch {
+      issue = error.localizedDescription
+      return false
+    }
     issue = nil
     targeted = false
-    request = Input(files: urls)
+    request = Input(files: urls, drop: drop)
     return true
   }
 
@@ -246,12 +286,12 @@ struct LocalDropView: View {
         VStack(spacing: 12) {
           if request == nil {
             Image(systemName: "doc.on.doc").font(.largeTitle).foregroundStyle(Color.accentColor)
-            Text(L("Arraste ou cole arquivos e pastas do Finder")).font(.title2.weight(.medium))
-            Text(L("Até 256 itens de uma mesma pasta local.")).foregroundStyle(.secondary)
+            Text(L("Arraste arquivos, pastas ou anexos")).font(.title2.weight(.medium))
+            Text(L("Ou cole até 256 itens de uma pasta do Finder.")).foregroundStyle(.secondary)
             PasteHint()
           } else {
             ProgressView().controlSize(.small)
-            Text(L("Conferindo seleção…"))
+            Text(request?.drop == nil ? L("Conferindo seleção…") : L("Recebendo anexos…"))
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -264,14 +304,20 @@ struct LocalDropView: View {
             style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
           if request == nil {
             DropArea(
-              targeted: $targeted, ready: { request == nil && selected == nil }, accept: choose
+              targeted: $targeted, ready: { request == nil && selected == nil },
+              accept: { choose($0) }, acceptPromises: { choose(nil, drop: $0) }
             ) {
               issue = LocalTransferSelection.invalid.localizedDescription
             }
           }
         }
-        Button(L("Escolher itens…")) { choose(nil) }
-          .controlSize(.large).disabled(request != nil)
+        if request?.drop != nil {
+          Button(L("Cancelar")) { request = nil }
+            .controlSize(.large).keyboardShortcut(.cancelAction)
+        } else {
+          Button(L("Escolher itens…")) { choose(nil) }
+            .controlSize(.large).disabled(request != nil)
+        }
         if let issue {
           Text(issue).foregroundStyle(.orange).lineLimit(3).help(issue)
         }

@@ -21,7 +21,7 @@ struct S3AdditionReviewView: View {
       if let selection {
         let profile = selection.storage.profile
         AdditionLocations(
-          source: selection.local.path, destination: profile.name + " · s3://" + profile.bucket)
+          source: plan.sourceLabel, destination: profile.name + " · s3://" + profile.bucket)
         AdditionSummary(
           files: selection.files, folders: selection.folders, bytes: selection.bytes,
           paths: selection.paths

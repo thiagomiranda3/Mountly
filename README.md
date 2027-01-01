@@ -6,7 +6,7 @@ Volumes remotos no Finder, controlados por um único ícone na barra de menus. F
 
 **[Baixar RC25 para Apple Silicon](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.25)** · Para editar por FTP ou FTPS, revise a [confirmação de uso exclusivo](#escrita-em-ftp-e-ftps).
 
-**Em desenvolvimento para a RC26** · [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282). Veja também [como repetir uma cópia interrompida](docs/STATUS.md#compilação-283).
+**Em validação para a RC29** · [Pastas grandes no Finder](docs/STATUS.md#compilação-290), [conversão opcional de discos antigos](#converter-um-disco-de-edição-antigo) e [prévia offline corrigida](docs/STATUS.md#compilação-292). [Salvar Como para pacotes com anexos](docs/STATUS.md#compilação-281) e [recuperar o documento em uma ação](docs/STATUS.md#compilação-282). Veja também [como repetir uma cópia interrompida](docs/STATUS.md#compilação-283).
 
 **1.0.0-rc.25** · [Cópias pelo Finder](#copiar-pelo-finder), [renomear arquivos em lote no S3](#renomear-arquivos-em-lote-no-s3) e [escolher outra pasta para duplicar arquivos no S3 e no WebDAV](#duplicar-em-outra-pasta-do-mesmo-volume).
 
@@ -518,6 +518,8 @@ Abra **Arquivos** em um volume de rede, navegue até o destino e clique em **Sim
 2. Confira o destino e os itens selecionados. Uma pasta inclui seu conteúdo. **Atualizar** mantém a seleção. Use a seta para voltar e escolher outros itens.
 3. Em S3 de rede com escrita, **Revisar novos…** permite copiar somente itens novos depois da confirmação. Consulte os [limites de envio](#enviar-apenas-os-itens-novos-ao-s3). Nos demais destinos, a janela oferece simulação e comparação.
 
+A partir da compilação 293, também é possível **arrastar anexos de outro app**. Solte os arquivos na área tracejada e espere a seleção completa. Se a entrega falhar, salve os anexos no Mac e escolha os arquivos locais. O Mountly aceita até 256 arquivos por vez nesse modo. Para pastas e pacotes, use o Finder. A janela aceita cópias e mantém os originais no app de origem.
+
 Desde a compilação 288, a área tracejada também oferece **Colar do Finder** no menu de contexto. Para copiar entre pastas no próprio Finder, use ⌘C e ⌘V diretamente, sem abrir a simulação.
 
 A simulação mantém os originais no Mac. Se a origem permitir apenas mover, se a seleção incluir links no primeiro nível ou se uma parte dela for inválida, o Mountly recusa o conjunto. Se uma versão mudar durante a revisão, confira os originais antes de recomeçar.
@@ -1026,6 +1028,8 @@ Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão
 ### Arrastar um arquivo para a nuvem
 
 A partir da compilação 250, abra **Cópia no Dropbox…**, **Cópia no OneDrive…** ou **Cópia no Google Drive…** nos detalhes da conexão montada. Para revisar **um arquivo local**, copie-o no Finder com ⌘C e use ⌘V na janela do Mountly a partir da compilação 288. Você também pode arrastar o arquivo até a área tracejada ou clicar em **Escolher arquivo…**. A seleção só prepara a revisão. O original fica onde está. Confira a conta e o destino antes de autorizar e confirmar o envio.
+
+Desde a compilação 293, você também pode arrastar um anexo de outro app. Se ele ainda estiver sendo baixado, aguarde ou clique em **Cancelar**. As três janelas recebem um arquivo por vez. Depois de conferir o nome e o tamanho, siga a autorização do serviço.
 
 <img src="docs/images/cloud-drop.png" alt="Janela do Dropbox com área para arrastar ou colar um arquivo do Finder e atalho para as tentativas anteriores" width="425">
 
