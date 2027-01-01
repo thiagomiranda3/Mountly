@@ -6,6 +6,63 @@
   @testable import MountCore
 
   extension FinderRoundTrip {
+    func sourceOutageGestures(_ bucket: Profile, _ ssh: Profile, control: Bool, retry: Bool)
+      async throws
+    {
+      let local = root.appending(path: "Volumes")
+      let gate = root.deletingLastPathComponent().appending(component: "source-restored")
+      let receipts = Mutex<[Int64]>([])
+      try await mounted(
+        bucket,
+        observe: { event in
+          if case .confirmed = event.stage, !event.provisional, let bytes = event.confirmedBytes {
+            receipts.withLock { $0.append(bytes) }
+          }
+        }
+      ) { first, _ in
+        try await mounted(ssh) { second, connection in
+          let pairs = [(local, "CutLocal.bin"), (first, "CutRemote.bin")]
+          func checkBeforeRetry() throws {
+            try #require(receipts.withLock { $0.isEmpty })
+            let fm = FileManager.default
+            for (folder, name) in pairs {
+              try #require(fm.fileExists(atPath: second.appending(component: name).path))
+              try #require(!fm.fileExists(atPath: folder.appending(component: name).path))
+            }
+            let issue = try #require(connection.storage.readActivity.interruption)
+            try #require(issue.cause == .unavailable)
+            try #require(pairs.contains { issue.matches($0.1) })
+            print("PASS interruption reported by the SFTP source", issue.filename ?? "-")
+            if retry { try Data().write(to: gate, options: .withoutOverwriting) }
+          }
+          if control {
+            for (folder, name) in pairs {
+              do {
+                try FileManager.default.moveItem(
+                  at: second.appending(component: name), to: folder.appending(component: name))
+                Issue.record("Reported success after losing the source of \(name)")
+              } catch {
+                print("MOVE interrupted", name, (error as NSError).code)
+              }
+            }
+            try checkBeforeRetry()
+            if retry {
+              for (folder, name) in pairs {
+                try FileManager.default.moveItem(
+                  at: second.appending(component: name), to: folder.appending(component: name))
+              }
+            }
+          } else if retry {
+            try await waitForGestures([first, second], peer: checkBeforeRetry)
+          } else {
+            try await waitForGestures([first, second])
+            try checkBeforeRetry()
+          }
+        }
+      }
+      #expect(receipts.withLock { $0 } == (retry ? [8_355_842] : []))
+    }
+
     /// Move across real volumes. The source cannot rely on WebDAVFS reporting
     /// a close error from the destination before the copy engine calls unlink.
     func moveErrorGestures(_ bucket: Profile, _ ssh: Profile, control: Bool) async throws {

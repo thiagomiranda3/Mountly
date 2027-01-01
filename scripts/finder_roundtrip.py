@@ -944,13 +944,52 @@ def gesture_conflicts(target, root, store, env):
     print("PASS Finder conflict choices, original revisions, retained copy and move")
 
 
-def check_gesture_versions(store, name, revisions):
+def check_gesture_versions(store, name, revisions, deleted=0):
     key = "Finder-S3/" + name
     history = store.list_object_versions(Bucket=BUCKET, Prefix=key)
-    check(not history["IsTruncated"] and not history.get("DeleteMarkers"), f"Unexpected deletion of {name}")
+    markers = [item for item in history.get("DeleteMarkers", []) if item["Key"] == key]
+    check(not history["IsTruncated"] and len(markers) == deleted, f"Unexpected deletion count for {name}")
     prior = [store.get_object(Bucket=BUCKET, Key=key, VersionId=entry["VersionId"])["Body"].read()
              for entry in history.get("Versions", []) if entry["Key"] == key]
     check(Counter(prior) == Counter(revisions), f"Lost or unexpected history of {name}")
+
+
+def gesture_source_outage(target, root, store, env):
+    local = target / "Volumes"
+    block = bytes(range(1, 256)) * 32768
+    source = {"Controle-SFTP.txt": b"SFTP", "CutLocal.bin": b"Mac" + block,
+              "CutRemote.bin": b"S3" + block[::-1]}
+    bucket = {"Controle-S3.txt": b"S3"}
+    put_server(root, store, "S3", bucket)
+    put_server(root, store, "SFTP", source)
+    retry = env["MOUNTLY_GESTURE_EXTRA"] == "source-resume"
+    next_step = ("Create peer-request next to ready. Wait for peer-ready, then repeat both moves."
+                 if retry else "Leave both sources in place.")
+    launch_gestures(target, env,
+                    "Move CutLocal.bin from SFTP to Volumes and CutRemote.bin from SFTP to S3. "
+                    "Dismiss both errors. " + next_step)
+    rows = list(observed_server(root, store, "S3"))
+    expected = dict(bucket)
+    versions = []
+    # Finder can reserve a zero-byte key before the first byte arrives.
+    # It removes that reservation under the configured trash policy.
+    protected = [name for name, _ in rows if name.startswith("Mountly-Trash-")]
+    if protected:
+        retained = retained_name(rows, "CutRemote.bin")
+        expected[retained] = b""
+        check_gesture_versions(store, retained, [b""])
+        versions.append(b"")
+    local_files = {}
+    if retry:
+        local_files["CutLocal.bin"] = source.pop("CutLocal.bin")
+        expected["CutRemote.bin"] = source.pop("CutRemote.bin")
+        versions.extend([b"", expected["CutRemote.bin"]])
+    verify("SFTP", observed_server(root, store, "SFTP"), source)
+    verify_gesture_local(local, local_files)
+    verify("S3", rows, expected)
+    check_gesture_versions(store, "CutRemote.bin", versions, deleted=len(protected))
+    print("PASS SFTP interrupted moves, exact sources and destinations, protected reservations",
+          len(protected), "retry", retry)
 
 
 def gesture_move_errors(target, root, store, env):
@@ -1017,6 +1056,8 @@ def run_gestures(target, root, store, env):
     extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
     local = target / "Volumes"
     local.mkdir(mode=0o700)
+    if extra in ("source-outage", "source-resume"):
+        return gesture_source_outage(target, root, store, env)
     if extra == "move-errors":
         return gesture_move_errors(target, root, store, env)
     if extra == "retry":

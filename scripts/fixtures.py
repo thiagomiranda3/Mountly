@@ -327,6 +327,40 @@ def configure_ftps(base, auth):
     return cert
 
 
+class InterruptedMoveServer(FaultServer):
+    """Cut early and late reads, including any reconnects before the retry."""
+    limits = {"CutLocal.bin": 1_048_576, "CutRemote.bin": 8_000_000}
+    interrupted = set()
+    started = set()
+    restored = set()
+    ready = None
+
+    def read(self, file_obj, offset, size):
+        path = Path(os.fsdecode(file_obj.name))
+        if path.parent.name == "Finder-SFTP" and path.name in self.limits:
+            if self.ready.exists():
+                self.restored.add(path.name)
+            else:
+                if offset == 0:
+                    self.started.add(path.name)
+                if offset >= self.limits[path.name]:
+                    if not getattr(self, "cut", False):
+                        print("CUT SFTP", path.name, offset, round(time.time(), 3), flush=True)
+                        self.cut = True
+                    self.interrupted.add(path.name)
+                    self.connection.abort()
+                    raise asyncssh.SFTPFailure("Planned interruption while reading")
+        return super().read(file_obj, offset, size)
+
+    @classmethod
+    def verify(cls, retry):
+        if cls.started != set(cls.limits) or cls.interrupted != cls.started:
+            raise RuntimeError("Missing SFTP read or connection loss for a source file")
+        if cls.restored != (set(cls.limits) if retry else set()):
+            raise RuntimeError("Unexpected reads after service restoration")
+        print("PASS both moves reached the SFTP read failure, retry", retry)
+
+
 async def main():
     # Report only durations, never fixture paths, arguments or endpoints.
     timings = os.environ.get("MOUNTLY_FIXTURE_TIMINGS") == "1"
@@ -360,12 +394,17 @@ async def main():
         client_file = base / "fixture_key"
         client_key.write_private_key(client_file)
         client_file.chmod(0o600)
+        gesture = os.getenv("MOUNTLY_GESTURE_EXTRA") if os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "gestures" else None
+        sftp_server = FaultServer
+        if gesture in ("source-outage", "source-resume"):
+            sftp_server = InterruptedMoveServer
+            sftp_server.ready = base / "source-restored"
         ssh = await asyncssh.create_server(
             SSH,
             host,
             0,
             server_host_keys=[key],
-            sftp_factory=lambda chan: FaultServer(chan, chroot=str(root)),
+            sftp_factory=lambda chan: sftp_server(chan, chroot=str(root)),
         )
         services.callback(ssh.close)
         known = base / "known"
@@ -983,6 +1022,8 @@ async def main():
         if os.getenv("MOUNTLY_FINDER_ROUNDTRIP"):
             import finder_roundtrip
             await asyncio.to_thread(finder_roundtrip.run, base, root, s3, env)
+            if sftp_server is InterruptedMoveServer:
+                sftp_server.verify(gesture == "source-resume")
             if os.getenv("MOUNTLY_FINDER_DELAY") == "1":
                 if ImplicitFTPS.paused != 1:
                     raise RuntimeError("Expected one delayed implicit FTPS folder creation")

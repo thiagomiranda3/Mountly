@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC33 · Em desenvolvimento
 
+### Compilação 307
+
+**[M309 e M311 · Interrupção da leitura no SFTP](BUILD.md#atalhos-em-uma-janela-do-finder).** Ao mover com ⌥⌘V para o Mac e o S3, o Finder informou que cada item estava em uso. O servidor de teste encerrou as conexões ao receber pedidos nas posições 1.050.000 e 8.010.000. A leitura parcial seguida de erro SSH agora informa no Mountly que a leitura foi interrompida. O diagnóstico exige uma transferência ativa com parte dos dados já recebida. Ele não muda o tratamento de identidade, autenticação ou gravação e não repete operações.
+
+Com a exclusão permitida na conta SFTP de teste, os dois originais continuaram intactos. Conferimos os arquivos direto no servidor. O Finder chegou a criar uma reserva de zero byte no S3, que ficou na lixeira protegida. Assim que liberamos o serviço, repetimos os dois movimentos sem ejetar. Após a ejeção conferimos os 16.711.685 bytes nos destinos e o histórico do S3.
+
+Na rodada com a janela visível, o SFTP registrou dois cortes por arquivo ao entrar na pasta e outro corte em cada comando de mover. A rodada com `FileManager` registrou apenas um por arquivo. Os números descrevem uma conexão com falhas. A medição de tráfego em uma pasta acessível está em M317.
+
+Passaram 1.017 testes Swift. O Thread Sanitizer acompanhou 11 testes selecionados e os ensaios de interrupção com e sem repetição automática pelo laboratório. Os dois controles exigem que a origem registre a interrupção como falha de conexão.
+
 ### Compilação 306
 
 **[M309 · Salvar uma cópia pelo aviso](RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder).** Uma gravação individual com conteúdo verificado pode ser recuperada pelo botão **Salvar cópia…** no aviso do arquivo. O tamanho indicado é o que o Mac entregou ao Mountly. O arquivo original pode ser maior. O botão usa o registro daquela tentativa, mesmo que haja outras pendências com o mesmo nome.

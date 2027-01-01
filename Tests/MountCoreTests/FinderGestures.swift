@@ -128,6 +128,16 @@
         bucket.protectFinderDeletes = true
         ssh.protectFinderDeletes = false
       }
+      if let action = options["MOUNTLY_GESTURE_EXTRA"],
+        ["source-outage", "source-resume"].contains(action)
+      {
+        bucket.protectFinderDeletes = true
+        // Detect a spurious unlink even on a server allowing deletes.
+        ssh.protectFinderDeletes = false
+        try await sourceOutageGestures(
+          bucket, ssh, control: control, retry: action == "source-resume")
+        return
+      }
       if options["MOUNTLY_GESTURE_EXTRA"] == "move-errors" {
         bucket.protectFinderDeletes = true
         ssh.protectFinderDeletes = true

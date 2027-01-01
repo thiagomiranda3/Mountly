@@ -88,6 +88,8 @@
         try #require((flags.f_flags & UInt32(MNT_DONTBROWSE) != 0) == p.hiddenInFinder)
         try #require((flags.f_flags & UInt32(MNT_RDONLY) != 0) == !p.canWrite)
         try await test(point, bridge)
+      } catch is ExpectationFailedError {
+        // #require already recorded the failure. Still eject this volume.
       } catch {
         Issue.record(error, "\(p.kind.rawValue) hidden=\(p.hiddenInFinder)")
       }

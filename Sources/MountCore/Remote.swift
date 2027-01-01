@@ -341,9 +341,14 @@ final class Remote {
             ),
           403)
       }
+      // A consumer closing a preview is not a source interruption.
+      // Never infer that a command, upload or write verification can retry.
+      let shortStream = sftp && method == "GET" && !listing && upload == nil && quote.isEmpty
+        && pipe?.active == true
+        && channel_short_sftp_stream(rc, Int64(pipe?.received ?? 0), Int64(count)) != 0
       throw Failure(
         String(cString: channel_error(rc)), rc == 78 ? 404 : 502,
-        interrupted: channel_interrupted(rc) != 0 || initialReset)
+        interrupted: channel_interrupted(rc) != 0 || initialReset || shortStream)
     }
     if p.kind.web {
       if p.kind == .dav && status == 423 { throw DAVLockState.lockedFailure }

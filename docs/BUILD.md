@@ -2569,7 +2569,7 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
 
 ```sh
-for caso in selection duplicate conflicts same-folder outbound retry move-errors; do
+for caso in selection duplicate conflicts same-folder outbound retry move-errors source-outage source-resume; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
     MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
     MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
@@ -2594,9 +2594,15 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 | `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
 | `same-folder` | No S3 e no SFTP, selecione `Colar.bin`, use ⌘C e ⌘V na própria pasta e depois duplique `Duplicar.bin` com ⌘D. Deixe o Finder escolher os nomes. |
 | `outbound` | Em cada volume, mova `Export-…` para a pasta local `Volta` com ⌘C e ⌥⌘V. Mova `Switch-…` para o outro volume com os mesmos atalhos. Ainda na pasta que recebeu o arquivo, use ⌘C nele e ⌘V em `Volta`. |
+| `source-outage` | Do SFTP, mova `CutLocal.bin` para a pasta local `Volumes` e `CutRemote.bin` para a raiz do S3 com ⌘C e ⌥⌘V. Feche os dois diálogos de erro. O servidor encerra inclusive as novas conexões ao chegar na faixa interrompida. |
+| `source-resume` | Repita os erros de `source-outage`. Ao fechar o segundo aviso, crie `peer-request` ao lado de `ready`. Aguarde `peer-ready`, que indica a liberação do SFTP depois das verificações locais. Repita os dois movimentos nas mesmas montagens. |
 | `move-errors` | Use ⌘C e ⌥⌘V para mover `Guard.bin` do SFTP para a pasta local `Volumes`, `Late.bin` dessa pasta para o S3 e `Cross.bin` do SFTP para o S3. Feche os avisos sem tentar de novo. O SFTP protege os originais. Outro cliente grava no S3 durante os dois envios. Ao final, o laboratório confere o histórico, os dois originais remotos, a cópia de `Guard.bin` no Mac e os arquivos exportados do diário após a ejeção. Se o Mac conservar `Late.bin`, confere também os bytes dessa origem. |
 | `retry` | O ensaio interrompe um processo antes do primeiro byte de `Before.bin` e depois de 131.073 bytes de `Prefix.bin` e `Peer.bin`. Cole `Before.bin` no S3 e interrompa. Cole outra vez e escolha **Manter Ambos**. Cole `Prefix.bin` e escolha **Substituir**. Para `Peer.bin`, siga a etapa abaixo antes de responder. |
 | vazio | Faça o percurso do arquivo único, sem duplicar. |
+
+Nos dois casos de interrupção da origem, só a conta SFTP descartável permite a exclusão. O laboratório corta leituras de `CutLocal.bin` a partir de 1.048.576 bytes e de `CutRemote.bin` a partir de 8.000.000 bytes. Cada linha `CUT SFTP` registra arquivo, posição e instante do primeiro corte daquela conexão. O Finder pode iniciar consultas antes de ⌥⌘V. Diferencie as tentativas pelo horário. O controle oculto dispensa as ações manuais.
+
+Sem a retomada, conferimos os originais nos servidores. Na repetição, a ponte verifica a presença de ambos os originais, a ausência dos destinos e o aviso da origem antes de liberar a conexão. Após a ejeção, o teste compara os dois destinos e o histórico do S3. O Finder pode criar uma versão vazia e transferi-la para a lixeira protegida antes da segunda tentativa. Tanto a versão quanto a reserva preservada precisam ter zero byte.
 
 Em `retry`, cole `Peer.bin` no S3. Enquanto o Finder pergunta se deve substituir o destino, crie `peer-request` ao lado de `ready`. Aguarde o arquivo `peer-ready`, que confirma a nova versão no servidor. Só então escolha **Substituir**. O Finder deve recusar a operação. Neste Mac, o código exibido foi `-50`. O critério é a integridade das versões, independentemente da mensagem do sistema. Após a ejeção, o ensaio verifica os originais locais, os dois arquivos de `Before`, a cópia completa e os 131.073 bytes anteriores de `Prefix`, além do histórico de `Peer` sem remoção. O controle automático também intercala duas consultas `PROPFIND` com uma escrita do segundo cliente, sem ler o arquivo antes de solicitar `DELETE`. A resposta esperada é HTTP 412.
 

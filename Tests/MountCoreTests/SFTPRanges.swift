@@ -1,7 +1,21 @@
+import CMount
 import Foundation
 import Testing
 
 @testable import MountCore
+
+@Test func sftpReadInterruptionRequiresAnIncompleteDownload() {
+  let sshError: Int32 = 79
+  #expect(channel_short_sftp_stream(sshError, 1, 2) != 0)
+  #expect(channel_short_sftp_stream(sshError, 8_010_000, 8_355_842) != 0)
+  #expect(channel_interrupted(sshError) == 0)
+  for received: Int64 in [-1, 0, 2, 3] {
+    #expect(channel_short_sftp_stream(sshError, received, 2) == 0)
+  }
+  for code: Int32 in [0, 23, 42, 60, 67, 78] {
+    #expect(channel_short_sftp_stream(code, 1, 2) == 0)
+  }
+}
 
 /// Use the same disk reader, budget, libcurl and SSH path as a local disk.
 /// Hold one unrelated request so the readers arrive before the next open.

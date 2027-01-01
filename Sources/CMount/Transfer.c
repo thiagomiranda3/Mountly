@@ -121,6 +121,12 @@ int channel_interrupted(int error) {
     return 0;
   }
 }
+// CURLE_SSH covers more than dropped connections. Only classify a
+// live download that already handed bytes to the reader and fell short.
+int channel_short_sftp_stream(int error, int64_t received, int64_t requested) {
+  return error == CURLE_SSH && received > 0 && received < requested;
+}
+
 // A reset can reach libcurl while TCP is still connecting or at the
 // start of TLS. Never retry a generic handshake or certificate failure.
 // Swift additionally requires a buffered, command-free directory read.
