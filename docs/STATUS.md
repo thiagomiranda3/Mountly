@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.35
+# Mountly 1.0.0-rc.36
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,16 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC35 · Em desenvolvimento
+## RC36 · Em desenvolvimento
+
+A prioridade é que uma nova cópia do arquivo enviado pelo Finder leia o tamanho e o conteúdo confirmados no servidor, inclusive com a proteção de exclusão ligada.
+
+## RC35 · Publicação suspensa
+
+**M319 · Recópia imediata com 0 bytes.** No código da RC34 (compilação 311) e na preparação da RC35, o Finder enviou um arquivo de 3.145.733 bytes e a montagem continuou informando tamanho zero. A cópia imediata do volume para uma nova pasta do Mac via FileManager produziu um arquivo vazio. O ensaio reproduziu o problema em S3, WebDAV, SFTP, FTP, FTPS explícito e implícito com a proteção de exclusão ativa. Os originais e os dados dos servidores de teste passaram na conferência após a ejeção. A conferência anterior desses destinos sozinha não detectava o defeito.
+
+> [!WARNING]
+> **RC34 · Confira a cópia antes de apagar o original.** Se você acabou de enviar um arquivo pelo Finder para um volume de rede do Mountly, uma cópia imediata de volta ao Mac pode ficar com **0 bytes**, mesmo após um envio completo. Guarde o original. Confira se há pendências, aguarde a confirmação do envio e, se necessário, ejete e reconecte o volume. Copie para um novo nome e compare o tamanho e o conteúdo. Se já moveu o arquivo, verifique a versão no servidor antes de gravar sobre ela.
 
 ### Compilação 318
 
