@@ -9,7 +9,21 @@ import Testing
     case unlock, released, inspect, inspectRead
     case reusedList, reusedStage, reusedBackup, receiptList, receiptStage, receiptBackup
 
-    var externalChange: Bool { self != .moved && self != .published }
+    case peerCreate, peerReplace, peerEmptyCreate, peerEmptyReplace, peerShortCreate,
+      peerShortReplace
+
+    var peerBody: Data? {
+      switch self {
+      case .peerCreate, .peerReplace: Data("external".utf8)
+      case .peerEmptyCreate, .peerEmptyReplace: Data()
+      case .peerShortCreate, .peerShortReplace: Data("exte".utf8)
+      default: nil
+      }
+    }
+    var creating: Bool {
+      self == .peerCreate || self == .peerEmptyCreate || self == .peerShortCreate
+    }
+    var externalChange: Bool { peerBody == nil && self != .moved && self != .published }
     var reuseWriter: Bool {
       switch self {
       case .reusedList, .reusedStage, .reusedBackup, .receiptList, .receiptStage, .receiptBackup:
@@ -53,17 +67,38 @@ import Testing
         // Its control connection sits idle across both intervening writers.
         if event.reuseWriter { try inspector.call(p.url(path), upload: original) }
         let client = try Storage(account)
-        let previous = try await client.stat(path)
+        let previous = event.creating ? nil : try await client.stat(path)
         let journal = try Journal(
           profile: p, path: path, size: Int64(mine.count),
-          version: previous.etag, base: root)
+          version: previous?.etag ?? "", base: root)
         let writer = try JournalWriter(journal)
         try writer.write(contentsOf: mine)
         try writer.finish()
         let proof = try fileDigest(journal.file)
         try journal.beginUpload(proof)
         let folder = journal.folder
-        if event.externalChange {
+        if let competing = event.peerBody {
+          let input = root.appending(path: UUID().uuidString)
+          try competing.write(to: input, options: .withoutOverwriting)
+          try await client.interceptPublication { target in
+            guard target == path else { throw Failure("Unexpected competing destination") }
+            // This is another process from the publisher's perspective.
+            // Do not propagate its missing reply into the Mac's request.
+            do {
+              try Remote(account).call(account.profile.url(path), upload: input)
+              Issue.record("The competing client accepted a missing reply on \(kind) \(event)")
+            } catch let failure as Failure {
+              #expect(failure.interrupted, "Unexpected peer refusal on \(kind) \(event) \(failure)")
+            }
+            let reader = Remote(account)
+            let item = try #require(try reader.list("").first { $0.name == path })
+            try #require(!item.directory && item.size == Int64(competing.count))
+            if !competing.isEmpty {
+              try #require(
+                try reader.read(path, entry: item, at: 0, count: competing.count) == competing)
+            }
+          }
+        } else if event.externalChange {
           try await client.interceptPublication { target in
             guard target == path,
               let backup = try PendingUpload(folder: folder).locations?.backup
@@ -86,7 +121,8 @@ import Testing
         #expect(try pending.export(to: exported))
         #expect(try Data(contentsOf: exported) == mine)
         let names = try #require(pending.locations)
-        let backup = try #require(names.backup)
+        // Only replacements can have a displaced original.
+        let backup = names.backup
 
         // Interruption while checking the result is not a reason to issue
         // another write. Only a fresh read is allowed in this test.
@@ -98,7 +134,7 @@ import Testing
               return try inspector.read(name, entry: item, at: 0, count: Int(item.size))
             }
             if event.reuseWriter { #expect(try read(names.temporary) == mine) }
-            if event.reuseWriter || event == .inspectRead { _ = try read(backup) }
+            if event.reuseWriter || event == .inspectRead { _ = try read(#require(backup)) }
             Issue.record("Inspection accepted a lost response on \(kind) \(event)")
           } catch let failure as Failure {
             #expect(failure.interrupted)
@@ -111,10 +147,17 @@ import Testing
         let entries = try direct.list("")
         func bytes(_ name: String) throws -> Data? {
           guard let item = entries.first(where: { $0.name == name }) else { return nil }
+          try #require(!item.directory)
+          if item.size == 0 { return Data() }
           return try direct.read(name, entry: item, at: 0, count: Int(item.size))
         }
-        #expect(try bytes(backup) == (event.externalChange ? external : Data("baseline".utf8)))
-        #expect(try bytes(path) == (event == .published ? mine : nil))
+        if event.creating {
+          #expect(backup == nil)
+        } else {
+          let saved = try #require(backup)
+          #expect(try bytes(saved) == (event.externalChange ? external : Data("baseline".utf8)))
+        }
+        #expect(try bytes(path) == (event == .published ? mine : event.peerBody))
         #expect(try bytes(names.temporary) == (event == .published ? nil : mine))
         if let reservation = names.reservation {
           let held = entries.contains { $0.name == reservation && $0.directory }

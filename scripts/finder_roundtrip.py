@@ -17,7 +17,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -616,6 +616,8 @@ def verify(scope, entries, expected, *, placeholders=False):
     elif placeholders == "race":
         check(retained == {"": 2} and backups == {b"": 1, b"from here": 2, b"first edit": 1},
               f"{scope} lost an original or a creation record")
+    elif placeholders == "attachments":
+        check(retained == {"": 2}, f"{scope} unexpected attachment reservations {retained}")
     elif placeholders == "companions":
         check(retained == {"": 1}, f"{scope} unexpected reservations")
     elif placeholders == "occupied":
@@ -685,7 +687,10 @@ def run(base, root, store, env):
         check(mode in ("copy", "metadata", "return"), "Unversioned test requires a copy")
     elif mode in ROUNDTRIPS:
         store.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
-    if mode == "copy":
+    if mode == "attachments":
+        attachments = {"Áudio + 50% #1.bin": bytes(range(256)) * 8192 + b"!", "Vazio.bin": b""}
+        put_disk(target / "Input", attachments)
+    elif mode == "copy":
         put_disk(target / "Input", selection("Mac"))
     elif mode in ("return", "rename"):
         put_disk(target / "Original", tree())
@@ -698,6 +703,9 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "attachments":
+            (target / f"Download-{kind}").mkdir()
+            seed = {"Occupied.bin": b"Existing"}
         elif mode == "editor-race":
             seed = {name + "/Report.txt": b"base-value" for name in EDITOR_CONFLICTS}
         elif mode == "editor":
@@ -746,7 +754,9 @@ def run(base, root, store, env):
     # No inspection of mount points, even on failure. Read local destinations
     # and the servers' objects directly, after the Swift process has exited.
     errors = []
-    if mode == "copy":
+    if mode == "attachments":
+        verify("Mac originals", observed_disk(target / "Input"), attachments)
+    elif mode == "copy":
         verify("Mac input", observed_disk(target / "Input"), selection("Mac"))
     elif mode in ("return", "rename"):
         verify("Original directory", observed_disk(target / "Original"), tree())
@@ -760,6 +770,13 @@ def run(base, root, store, env):
             try:
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
+                errors.append(str(exc))
+        elif mode == "attachments":
+            expected = {**attachments, "Gráfico 📈.bin": "Exportação sob demanda\n".encode(),
+                        "Occupied.bin": b"Existing"}
+            try:
+                verify("Attachments from " + kind, observed_disk(target / f"Download-{kind}"), expected)
+            except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
         elif mode == "document-empty":
             expected = {name + ".txt": b"" for name in ("Direct", "Atomic", "AppKit", "New", "Blank")}
@@ -954,7 +971,7 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 expected["Stalled/Check.txt"] = b"held"
         try:
-            reservations = mode in ("actions", "return", "rename", "race", "copy", "companions") and kind != "S3"
+            reservations = mode in ("attachments", "actions", "return", "rename", "race", "copy", "companions") and kind != "S3"
             verify(kind, observed_server(root, store, kind), expected,
                    placeholders=mode if mode in ("document", "document-empty") or replace or reservations else None)
         except RuntimeError as exc:

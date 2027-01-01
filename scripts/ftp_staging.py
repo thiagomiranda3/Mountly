@@ -83,8 +83,10 @@ class StagedDisconnect:
     modes = ("FTP", "FTPS", IMPLICIT_FTPS)
     reused = ("reusedList", "reusedStage", "reusedBackup",
               "receiptList", "receiptStage", "receiptBackup")
+    lost_peer = ("peerCreate", "peerReplace", "peerEmptyCreate", "peerEmptyReplace",
+                 "peerShortCreate", "peerShortReplace")
     cases = ("moved", "published", "backupList", "backupRead", "rollbackList",
-             "rollbackRead", "unlock", "released", "inspect", "inspectRead") + reused
+             "rollbackRead", "unlock", "released", "inspect", "inspectRead") + reused + lost_peer
     protocol_commands = {"LIST", "MKD", "STOR", "RNFR", "RNTO", "RMD", "RETR", "DELE", "APPE"}
 
     def __init__(self, root):
@@ -94,7 +96,7 @@ class StagedDisconnect:
             for case in self.cases:
                 folder = root / f"Interruption-{mode}-{case}"
                 folder.mkdir()
-                if case not in self.reused:
+                if case not in self.reused and not case.endswith("Create"):
                     (folder / "sample.txt").write_bytes(b"baseline")
                 self.scenarios[folder.resolve()] = (mode, case, [], [])
 
@@ -110,6 +112,13 @@ class StagedDisconnect:
         assert mode == handler.protocol_name
         commands.append(command)
         if faults:
+            return False
+
+        if case in self.lost_peer:
+            # Receive exactly the competing writer's data, then discard
+            # only the final 226. Never disturb the publishing connection.
+            if command == "STOR" and path.name == "sample.txt" and commands.count("STOR") == 2:
+                handler.lose_transfer_reply = faults
             return False
 
         if (command == "RNTO" and commands.count("RNTO") == (1 if case == "moved" else 2)
@@ -173,6 +182,20 @@ class StagedDisconnect:
             stages = list(directory.glob("Mountly-upload-*.partial"))
             claims = list(directory.glob("Mountly-lock-*.lock"))
             mutations = [c for c in commands if c not in ("LIST", "RETR")]
+            if case in self.lost_peer:
+                replacing = case.endswith("Replace")
+                data = b"" if "Empty" in case else b"exte" if "Short" in case else b"external"
+                expected = ["MKD", "STOR"] + (["RNFR", "RNTO"] if replacing else []) + ["STOR", "RMD"]
+                ok = (faults == ["after-data"] and mutations == expected and not claims
+                      and target.is_file() and target.read_bytes() == data
+                      and len(stages) == 1 and stages[0].read_bytes() == b"my-edit!"
+                      and [p.read_bytes() for p in backups] == ([b"baseline"] if replacing else [])
+                      and len(list(directory.iterdir())) == 2 + int(replacing))
+                passed = passed and ok
+                print("FTP_PEER", mode, case, faults, mutations, "ok", ok, flush=True)
+                if not ok:
+                    print("FTP_PEER_SEQUENCE", commands, flush=True)
+                continue
             expected = ["MKD", "STOR", "RNFR", "RNTO"]
             if case == "published":
                 expected += ["RNFR", "RNTO"]

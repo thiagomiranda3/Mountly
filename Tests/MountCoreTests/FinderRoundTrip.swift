@@ -225,6 +225,7 @@
     let env = ProcessInfo.processInfo.environment
     let lab = try FinderRoundTrip(env)
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
+    case "attachments": try await lab.exerciseAttachments()
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
     case "rename": try await lab.exerciseReturn(renaming: true)

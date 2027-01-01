@@ -51,7 +51,7 @@ O script de instalação copia o app para `~/Applications` e o abre. Para atuali
 
 ## Copiar pelo Finder
 
-Selecione arquivos ou pastas, pressione ⌘C, abra o destino e pressione ⌘V. O volume pode ser a origem ou, se aceitar escrita, o destino. Também é possível copiar entre duas montagens. O Mountly atende às operações de arquivo do macOS. Ele não lê a área de transferência nem intercepta teclas.
+Selecione arquivos ou pastas, pressione ⌘C, abra o destino e pressione ⌘V. O volume pode ser a origem ou, se aceitar escrita, o destino. Também é possível copiar entre duas montagens. Nesse fluxo, o Finder cuida da área de transferência e o Mountly atende às operações de arquivo do macOS. Dentro de uma [janela de revisão do Mountly](#arrastar-do-finder-para-uma-prévia), o app lê a seleção quando você usa **Colar do Finder** ou ⌘V.
 
 Em um disco de edição, a cópia entra no disco local. O envio ao servidor segue a configuração dessa conexão. Em um volume de rede gravável, o Mountly registra os dados no Mac e confere a publicação no servidor. Consulte as [restrições de cada modo](docs/BACKLOG.md#experiência-nativa-do-finder-para-a-10).
 

@@ -16,6 +16,10 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 O comando vale dentro da janela que recebe os arquivos. Ele não monitora o teclado ou a área de transferência do Mac. Os testes em português e inglês enviaram o atalho à janela AppKit oculta. Usaram áreas privadas para testar foco em texto, repetição de tecla, leitura adiada de uma seleção trocada, origem inválida, comando durante a conferência e seleção múltipla no S3. A colagem entre janelas do Finder continua a cargo do sistema.
 
+**[M308 · Anexos de outros aplicativos](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** O teste com `NSItemProvider` recebeu dois arquivos locais e um anexo gerado na hora. Cancelar a entrega não criou arquivo. Um nome ocupado preservou o conteúdo anterior. Depois da ejeção, o Mac listou os quatro nomes esperados e recuperou todos os bytes em uma montagem somente leitura. Os seis serviços passaram com e sem proteção de exclusões. Este ensaio não mede a interação física de arrastar com o mouse.
+
+**[M10 · Gravação concorrente sem resposta final](BUILD.md#interrupções-durante-uma-substituição-por-ftp).** Nos 18 ensaios de criação e substituição por FTP e FTPS, outro cliente ocupou o destino com um arquivo vazio, um trecho ou todo o conteúdo. O servidor omitiu a confirmação. O Mountly preservou os bytes presentes, deixou a edição disponível para exportação e manteve a cópia anterior nas substituições. A disputa ocorreu antes de conferir o nome pela última vez. A limitação de uma disputa durante a própria renomeação permanece.
+
 ## RC26 · Em validação
 
 ### Compilação 287

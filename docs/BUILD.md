@@ -1207,9 +1207,11 @@ Com a mesma bateria, confira `SILENT_VERIFICATION` e `SILENT_BATCH`. No WebDAV s
 
 ### Interrupções durante uma substituição por FTP
 
-Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. São 16 casos por protocolo, em FTP, FTPS explícito e FTPS implícito. Dois perdem a resposta de uma renomeação. Em outros oito, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.
+Execute `MOUNTLY_FTP_STAGE_TEST=1 .build-fixtures/bin/python scripts/fixtures.py`. São 22 casos por protocolo, em FTP, FTPS explícito e FTPS implícito. Dois perdem a resposta de uma renomeação. Em outros oito, um segundo cliente altera a cópia anterior sem mudar o tamanho. O servidor corta a conexão antes de listar ou ler essa cópia, ao verificar se pode restaurá-la, antes ou depois de liberar a reserva e durante a consulta independente do resultado.
 
-Nos seis casos restantes, o cliente que enviou o original consulta o resultado pela mesma conexão de controle, depois que outros dois clientes enviam a edição e alteram a cópia anterior. Para cada operação (listar, ler o temporário e ler a cópia anterior), o servidor encerra a conexão antes de iniciar os dados ou suprime a resposta final `226` depois de enviar todos os bytes. O teste exige uma interrupção por cenário. O servidor confere a ordem e o número de comandos de escrita, os nomes restantes e os bytes. O cliente confere a exportação local e usa outra conexão para verificar o resultado.
+Em seis casos, o cliente que enviou o original consulta o resultado pela mesma conexão de controle, depois que outros dois clientes enviam a edição e alteram a cópia anterior. Para cada operação (listar, ler o temporário e ler a cópia anterior), o servidor encerra a conexão antes de iniciar os dados ou suprime a resposta final `226` depois de enviar todos os bytes. O teste exige uma interrupção por cenário. O servidor confere a ordem e o número de comandos de escrita, os nomes restantes e os bytes. O cliente confere a exportação local e usa outra conexão para verificar o resultado.
+
+Os outros seis cenários exercitam a criação e a substituição com um segundo escritor. Depois de receber zero, quatro ou oito bytes desse cliente, o servidor encerra o canal sem enviar a resposta final `226`. Uma nova conexão precisa enxergar o arquivo no nome escolhido. O publicador precisa respeitar esse nome mesmo sem saber que houve uma interrupção. Exija seis linhas `FTP_PEER` com `ok True` por protocolo, sem repetição de escrita, sem remoção do concorrente e sem reserva abandonada. Compare o temporário com a exportação da edição. Na substituição, confira também o original guardado.
 
 Para reproduzir a sequência sem injetar quedas, execute `MOUNTLY_FTP_REUSE_ROUNDS=48 .build-fixtures/bin/python scripts/fixtures.py`. Cada rodada inclui uma leitura parcial por outro cliente durante a inspeção. `FTP_REUSE` informa quantas sequências usaram a mesma conexão, quantos comandos de interrupção o outro cliente enviou e quantos pares de arquivos passaram na comparação independente. Adicione `MOUNTLY_THREAD_SANITIZER=1` a qualquer ensaio para ativar o detector de concorrência.
 
@@ -2351,7 +2353,7 @@ A saída mostra as requisições na montagem, durante 800 ms de espera e ao esco
 Use o ambiente de testes e o MinIO descritos acima. O exemplo não usa a área de transferência do sistema. Cada execução gera as próprias contas, arquivos, servidores e montagens de teste.
 
 ```sh
-for caso in race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+for caso in race companions conflict flush move-failure copy attachments metadata return rename actions occupied interrupted-copy editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP="$caso" \
     .build-fixtures/bin/python scripts/test_resources.py -- .build-fixtures/bin/python scripts/fixtures.py || break
 done
@@ -2361,6 +2363,7 @@ Por padrão as cópias usam `FileManager`. Para usar o processo do Finder nos ca
 
 | Caso | O que conferir |
 | --- | --- |
+| `attachments` | Receber anexos via `NSItemProvider`. Copiar um arquivo vazio e outro de 2.097.153 bytes, gerar dados por demanda, cancelar antes de entregar e recusar um nome ocupado. Remontar em leitura e exportar cada item pela mesma API. Comparar originais, cópias e servidor. O caso usa representações temporárias do Foundation e dispensa movimentos do mouse. |
 | `document` | Exercitar gravação direta, criação e substituição por `Data.write(.atomic)`, Salvar e Salvar Como por `NSDocument.writeSafely`. Depois da ejeção, verificar o servidor, as cópias anteriores e o AppleDouble. |
 | `document-empty` | Gravar um conteúdo de zero bytes em arquivo existente e novo com as mesmas cinco operações. Conferir as versões anteriores, a origem do Salvar Como e a ausência de edições pendentes. |
 | `editor` | Um processo AppKit abre o mesmo documento duas vezes, altera o texto, salva automaticamente, salva, exporta e usa Salvar Como. Outro processo lê os resultados após uma nova montagem. |
