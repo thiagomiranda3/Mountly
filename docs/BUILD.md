@@ -2202,6 +2202,20 @@ No ensaio interativo, arraste um anexo de um app que entregue o arquivo ao solta
 
 Para conferir o gesto manual, arraste itens de uma pasta de teste no Finder para a janela. Use a seta para voltar, repita a seleção pelo teclado e feche durante a listagem. Confira que os originais continuam intactos e o destino não mudou. O arraste direto entre dois volumes do Finder tem roteiro próprio em M178.
 
+### Entrega real de anexos pelo AppKit
+
+Para conferir a entrega pelo macOS, execute um dos comandos em uma sessão gráfica. O script usa o pacote de teste do projeto. A janela só aparece em depuração e fecha depois da verificação, ao cancelar ou após 150 segundos.
+
+```sh
+scripts/promise-window.sh one
+scripts/promise-window.sh two
+scripts/promise-window.sh cross
+```
+
+Arraste **Arraste daqui** até **Solte aqui**. Em `one`, o app confere os bytes de um arquivo e passa pela seleção local dos três serviços de nuvem. Em `two`, o receptor verifica dois nomes Unicode e a ordem da entrega. Ambos ocorrem em um único processo. Em `cross`, o segundo processo cobre a área de destino da primeira janela. Só ele aceita arquivos. Aguarde as duas linhas `READY` com identificadores de processo diferentes. São necessárias duas confirmações `PASS`, uma da origem e outra do destino. Se o gesto for cancelado antes de chegar ao destino, repita o comando. O teste não autoriza acesso à nuvem, não usa a área de transferência geral e não simula eventos de mouse.
+
+O receptor só considera grafias alternativas do sistema para a pasta temporária já aberta. O teste `promisedDropAcceptsDarwinTemporaryPathSpellingAndRejectsOtherLinks` cobre a abreviação de `/private/var`, uma grafia Unicode decomposta e a recusa de outro link para a pasta.
+
 ### Conferir envios de uma pasta local ao S3
 
 ```sh

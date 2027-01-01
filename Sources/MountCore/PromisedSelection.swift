@@ -45,8 +45,22 @@ package final class PromiseInbox: Sendable {
     }
   }
 
+  /// AppKit can deliver /var for a destination created under /private/var.
+  /// Only admit the system spelling of this exact directory. Check the
+  /// open directory's identity and continue through the original parent.
+  private func child(_ delivery: URL) throws -> URL {
+    let parent = try LocalTransferSelection.parent(of: [delivery])
+    if parent.path.utf8.elementsEqual(folder.path.utf8) { return delivery }
+    var info = stat()
+    guard
+      MountTable.comparable(parent.path).utf8.elementsEqual(
+        MountTable.comparable(folder.path).utf8),
+      lstat(parent.path, &info) == 0, CopyNode(info) == directory.node
+    else { throw Self.incomplete }
+    return folder.appending(path: delivery.lastPathComponent, directoryHint: .notDirectory)
+  }
+
   private func inspect(_ url: URL) throws -> CopyStamp {
-    _ = try LocalTransferSelection.parent(of: [url])
     try directory.requireParent(of: url)
     let stamp = try CopyStamp(at: url.lastPathComponent, in: directory.handle.fileDescriptor)
     guard stamp.node.device == directory.node.device else { throw Self.incomplete }
@@ -58,7 +72,8 @@ package final class PromiseInbox: Sendable {
   /// callback can still identify an unchanged temporary file for cleanup.
   package func received(_ file: URL?, index: Int) throws {
     do {
-      guard let url = file else { throw Self.incomplete }
+      guard let file else { throw Self.incomplete }
+      let url = try child(file)
       let stamp = try inspect(url)
       try state.withLock { state in
         let name = url.lastPathComponent

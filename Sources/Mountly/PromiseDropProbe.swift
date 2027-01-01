@@ -6,7 +6,7 @@
   /// AppKit accepts only a real drag when calling in a file promise. Use
   /// a private board for type negotiation, then exercise the delivery queue
   /// with a controlled producer. No system events or general clipboard access.
-  @MainActor private final class TestFileProvider: NSObject, NSFilePromiseProviderDelegate {
+  @MainActor final class TestFileProvider: NSObject, NSFilePromiseProviderDelegate {
     let name: String
     nonisolated let bytes: Data
     private(set) var requests = 0

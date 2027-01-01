@@ -518,7 +518,7 @@ Abra **Arquivos** em um volume de rede, navegue até o destino e clique em **Sim
 2. Confira o destino e os itens selecionados. Uma pasta inclui seu conteúdo. **Atualizar** mantém a seleção. Use a seta para voltar e escolher outros itens.
 3. Em S3 de rede com escrita, **Revisar novos…** permite copiar somente itens novos depois da confirmação. Consulte os [limites de envio](#enviar-apenas-os-itens-novos-ao-s3). Nos demais destinos, a janela oferece simulação e comparação.
 
-A partir da compilação 293, também é possível **arrastar anexos de outro app**. Solte os arquivos na área tracejada e espere a seleção completa. Se a entrega falhar, salve os anexos no Mac e escolha os arquivos locais. O Mountly aceita até 256 arquivos por vez nesse modo. Para pastas e pacotes, use o Finder. A janela aceita cópias e mantém os originais no app de origem.
+A partir da compilação 294, também é possível **arrastar anexos de outro app**. Solte os arquivos na área tracejada e espere a seleção completa. Se a entrega falhar, salve os anexos no Mac e escolha os arquivos locais. O Mountly aceita até 256 arquivos por vez nesse modo. Para pastas e pacotes, use o Finder. A janela aceita cópias e mantém os originais no app de origem.
 
 Desde a compilação 288, a área tracejada também oferece **Colar do Finder** no menu de contexto. Para copiar entre pastas no próprio Finder, use ⌘C e ⌘V diretamente, sem abrir a simulação.
 
@@ -1029,7 +1029,7 @@ Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão
 
 A partir da compilação 250, abra **Cópia no Dropbox…**, **Cópia no OneDrive…** ou **Cópia no Google Drive…** nos detalhes da conexão montada. Para revisar **um arquivo local**, copie-o no Finder com ⌘C e use ⌘V na janela do Mountly a partir da compilação 288. Você também pode arrastar o arquivo até a área tracejada ou clicar em **Escolher arquivo…**. A seleção só prepara a revisão. O original fica onde está. Confira a conta e o destino antes de autorizar e confirmar o envio.
 
-Desde a compilação 293, você também pode arrastar um anexo de outro app. Se ele ainda estiver sendo baixado, aguarde ou clique em **Cancelar**. As três janelas recebem um arquivo por vez. Depois de conferir o nome e o tamanho, siga a autorização do serviço.
+Desde a compilação 294, você também pode arrastar um anexo de outro app. Se ele ainda estiver sendo baixado, aguarde ou clique em **Cancelar**. As três janelas recebem um arquivo por vez. Depois de conferir o nome e o tamanho, siga a autorização do serviço.
 
 <img src="docs/images/cloud-drop.png" alt="Janela do Dropbox com área para arrastar ou colar um arquivo do Finder e atalho para as tentativas anteriores" width="425">
 

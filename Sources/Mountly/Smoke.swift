@@ -180,6 +180,10 @@
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
+        if let mode = env["MOUNTLY_PROMISE_WINDOW"] {
+          try await PromiseWindowProbe().run(mode)
+          exit(0)
+        }
         try await exerciseMenuFixtures(model, ids: &ids, env: env)
         if env["MOUNTLY_MANAGER_TEST"] == "1", let values = env["MOUNTLY_TEST_PORTS"],
           let hosts = env["MOUNTLY_TEST_HOSTS"]

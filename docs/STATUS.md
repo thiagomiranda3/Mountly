@@ -10,11 +10,17 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 294
+
+**[M308 · Arraste entre processos pelo AppKit](BUILD.md#entrega-real-de-anexos-pelo-appkit).** A janela de teste revelou que, ao entregar os arquivos, o macOS abrevia `/private/var` para `/var`. O receptor agora compara as grafias do sistema, verifica o identificador da pasta privada e continua pelo diretório aberto na criação. A tentativa de entregar um arquivo por um link criado para essa mesma pasta continua recusada.
+
+Em 1º de janeiro, o gesto na sessão gráfica passou com um arquivo e com dois arquivos. Em dois processos separados do mesmo programa de teste, a origem recebeu a confirmação de cópia e o destino conferiu a ordem, a grafia dos nomes com acento e emoji e todos os bytes. O teste de arquivo único passou pela seleção local de Dropbox, Google Drive e OneDrive sem enviar. A área de transferência geral permaneceu fora do ensaio. Houve gestos cancelados antes de atingir o destino e o teste exigiu repetir esses casos.
+
 ### Compilação 293
 
 **[M308 · Anexos entregues ao soltar](BUILD.md#arraste-de-uma-seleção-local-para-o-mountly).** Quando outro app oferece um arquivo que só ficará disponível ao soltar, as janelas de transferência e de cópia na nuvem podem receber o anexo em uma pasta temporária privada. A entrega usa o [receptor de arquivos do AppKit](https://developer.apple.com/documentation/appkit/nsfilepromisereceiver). O Mountly prepara a prévia quando todos os nomes e arquivos conferem. Cancelar, trocar a origem ou entregar um lote incompleto impede o envio daquele lote. A confirmação continua separada.
 
-Em 1º de janeiro, as janelas ocultas passaram em português e inglês. O ensaio usou uma área de transferência privada com fornecedores do AppKit e simulou a entrega assíncrona em disco. A suíte conferiu 24 arquivos em paralelo e recusou trocas de mesmo tamanho e data, links, nomes extras e callbacks tardios. No MinIO, cancelar antes do primeiro envio deixou zero itens confirmados. Após nova revisão, um cliente independente conferiu os três objetos criados e os anteriores, incluindo um conflito preservado. A primeira rodada em paralelo expôs uma espera indevida criada pelo ensaio de limpeza na fila de recuperação. Com a limpeza em sua própria fila, os 995 testes passaram. O Thread Sanitizer completou 20 testes, incluindo uma exportação mantida em espera de propósito. O gesto completo com outro aplicativo na sessão gráfica continua no [roteiro do Finder](BACKLOG.md#experiência-nativa-do-finder-para-a-10).
+Em 1º de janeiro, as janelas ocultas passaram em português e inglês. O ensaio usou uma área de transferência privada com fornecedores do AppKit e simulou a entrega assíncrona em disco. A suíte conferiu 24 arquivos em paralelo e recusou trocas de mesmo tamanho e data, links, nomes extras e callbacks tardios. No MinIO, cancelar antes do primeiro envio deixou zero itens confirmados. Após nova revisão, um cliente independente conferiu os três objetos criados e os anteriores, incluindo um conflito preservado. A primeira rodada em paralelo expôs uma espera indevida criada pelo ensaio de limpeza na fila de recuperação. Com a limpeza em sua própria fila, os 995 testes passaram. O Thread Sanitizer completou 20 testes, incluindo uma exportação mantida em espera de propósito. O primeiro ensaio com gesto real revelou uma incompatibilidade no caminho temporário, corrigida na [compilação 294](#compilação-294).
 
 ## RC29 · Em validação
 

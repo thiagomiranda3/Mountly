@@ -318,3 +318,38 @@ func checkPromisedS3Selection(_ storage: Storage, records: URL) async throws {
     #expect(removed)
   }
 #endif
+
+@Test func promisedDropAcceptsDarwinTemporaryPathSpellingAndRejectsOtherLinks() async throws {
+  let inbox = try PromiseInbox(count: 2)
+  let first = "São Paulo.txt"
+  let second = "Planos 📎.txt"
+  let name = first.decomposedStringWithCanonicalMapping
+  let local = inbox.folder.appending(path: name)
+  let body = Data("accent".utf8)
+  try body.write(to: local, options: .withoutOverwriting)
+  // The file promise callback on macOS 27 used the shorter /var spelling.
+  // On a custom temp volume the system may use the same spelling throughout.
+  let short = URL(filePath: MountTable.comparable(local.path), directoryHint: .notDirectory)
+  try inbox.received(short, index: 0)
+  _ = try arrival(inbox, second, Data([1]), index: 1)
+  let selection = try await inbox.finish(names: [first, second])
+  #expect(selection.urls[0].path.utf8.elementsEqual(local.path.utf8))
+  let folder = try await LocalCopyFolder.inspect(inbox.folder)
+  let plan = try await LocalTransferSelection.capture(
+    selection.urls, in: folder, promises: selection)
+  #expect(plan.count == 2 && plan.receivedAttachments)
+  try plan.checkAfterListing()
+  #expect(try Data(contentsOf: selection.urls[0]) == body)
+
+  let fm = FileManager.default
+  let other = try PromiseInbox(count: 1)
+  let alias = other.folder.deletingLastPathComponent().appending(path: UUID().uuidString)
+  let file = other.folder.appending(path: "child.txt")
+  try body.write(to: file, options: .withoutOverwriting)
+  defer { try? fm.removeItem(at: file) }
+  try fm.createSymbolicLink(at: alias, withDestinationURL: other.folder)
+  defer { try? fm.removeItem(at: alias) }
+  #expect(throws: Failure.self) { try other.received(alias.appending(path: "child.txt"), index: 0) }
+  await #expect(throws: Failure.self) { try await other.finish(names: ["child.txt"]) }
+  #expect(try Data(contentsOf: file) == body)
+}

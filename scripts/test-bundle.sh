@@ -3,7 +3,7 @@
 # or use the production bundle identifier in a temporary test process.
 mountly_test_bundle() {
     local flavor="$1" binary="$2" info
-    case "$flavor" in Preview|Benchmark) ;; *) return 2 ;; esac
+    case "$flavor" in Preview|Benchmark|PromiseLab) ;; *) return 2 ;; esac
     mountly_scratch=$(mktemp -d "$PWD/.build/.mountly-test-XXXXXXXX")
     trap 'rm -rf "$mountly_scratch"' EXIT
     app="$mountly_scratch/$flavor.app"
