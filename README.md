@@ -139,12 +139,23 @@ Em **Recuperação → Pendências → Ações**, use **Salvar cópia** para gua
 
 A segunda ação só conclui a cópia se o tamanho e o SHA-256 corresponderem aos do original. Funciona inclusive com a mesma conexão reaberta em somente leitura. A disponibilidade do backup depende do ponto da interrupção. A pendência permanece no Mac, mesmo se a cópia for cancelada. Consulte o [guia de recuperação](docs/RECOVERY.md#salvar-a-versão-anterior-do-servidor).
 
+## Converter um disco de edição antigo
+
+A partir da compilação 291, o aviso **Disco exFAT · conferir pastas grandes** indica um disco de edição no formato anterior. Em testes com leituras simultâneas, o macOS chegou a listar menos arquivos do que havia na pasta. Se você copiou uma pasta grande, conserve a origem e compare os arquivos antes de apagar qualquer cópia.
+
+1. Em **Revisar e enviar… → Uso offline**, prepare o disco inteiro. Use **Comparar conteúdo** e resolva os envios pendentes.
+2. Feche os arquivos, ejete pelo Mountly e abra o menu de contexto da conexão. Escolha **Verificar formato do disco…**. A conversão requer confirmação. Se o disco já usa HFSX, o app apenas informa o formato.
+3. Reserve 65, 129 ou 257 GiB livres no APFS para os limites de edição de 32, 64 ou 128 GiB, respectivamente. O Mountly cria uma nova imagem esparsa com o mesmo limite e confere a cópia offline depois de ejetar e remontar.
+4. Monte o disco, use **Comparar conteúdo** e confira as alterações antes de retomar os envios. O menu **Mostrar discos anteriores** dá acesso à pasta original, que contém dados privados.
+
+O HFSX diferencia maiúsculas de minúsculas e armazena datas até o segundo. Os arquivos ficam privados e perdem a permissão de execução simulada pelo exFAT. A pasta virtual **Arquivos** continua onde estava. Versões anteriores à compilação 291 recusam o formato convertido. [Veja como preservar e recuperar o disco](docs/RECOVERY.md#discos-de-edição-em-exfat).
+
 ## Ampliar um disco de edição
 
 1. Prepare **todos** os originais para uso offline e resolva os envios sem confirmação. Os rascunhos ainda não enviados podem permanecer no disco.
 2. Feche os arquivos e ejete pelo Mountly. No menu de contexto da conexão desmontada, escolha **Ampliar disco de edição** e selecione 64 ou 128 GiB. A pasta de dados deve estar em APFS e ter espaço livre para o novo limite e a recuperação.
 3. Aguarde a verificação. A ampliação trabalha em duas cópias privadas e dispensa a rede. O Mountly cria outro mapa de setores a partir do índice original, transfere as mudanças e remonta a cópia para comparar nomes, bytes, datas e atributos. Uma falha antes da troca preserva o disco anterior.
-4. Monte o disco ampliado e faça a comparação completa antes de retomar o envio automático. **Mostrar dados das ampliações** abre a área de trabalho e a versão anterior. Conserve essa versão até conferir os arquivos. Ela contém dados privados, inclusive rascunhos.
+4. Monte o disco ampliado e faça a comparação completa antes de retomar o envio automático. **Mostrar discos anteriores** abre a área de trabalho e a versão anterior. Conserve essa versão até conferir os arquivos. Ela contém dados privados, inclusive rascunhos.
 
 As pastas de serviço `.fseventsd` e `.Spotlight-V100` da raiz são recriadas pelo macOS. O Mountly não combina o arquivo de alterações antigo com o mapa novo. Se ocorrer um encerramento abrupto durante a migração, mantenha os discos e as pastas de trabalho até confirmar qual versão está ativa.
 

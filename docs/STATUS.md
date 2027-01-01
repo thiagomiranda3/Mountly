@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.28
+# Mountly 1.0.0-rc.29
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,20 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC29 · Em desenvolvimento
+
+### Compilação 291
+
+**[M314 · Discos de edição em exFAT](BUILD.md#conversão-de-exfat-para-hfsx).** O menu avisa sobre listagens incompletas nos discos antigos. Com o disco ejetado, **Verificar formato do disco…** consulta o índice sob demanda. A troca para HFSX exige confirmação e mantém o limite de edição. Discos sem verificação de integridade ficam fora dessa operação. O usuário pode [recuperar as edições](RECOVERY.md#discos-de-edição-em-exfat) sem converter.
+
+Em 1º de janeiro, dois discos com 1.024 entradas cada passaram pela conversão e pela conferência offline, com e sem a pasta virtual. A cópia preservou arquivos ocultos, nomes acentuados, diretório vazio, dados de etiquetas, anexo e registros AppleDouble. O teste rejeitou uma alteração posterior em um atributo. O HFSX guarda segundos inteiros. Por isso, o registro dos originais exFAT conserva a referência de dois segundos sem alterar as datas do servidor. Versões sem esse critério recusam o novo índice.
+
+No MinIO, duas mudanças de oito bytes ficavam fora da prévia após a troca. Uma manteve a data exata e a outra acrescentou 370 ms. A comparação integral encontrava ambas. A conversão passou a usar os resultados das leituras que já fazia para registrar essas diferenças. A prévia identificou as duas, junto com os três rascunhos anteriores. Com 2.048 mudanças simuladas, a fila preserva os avisos existentes, sinaliza a necessidade de revisão integral e mantém até 512 caminhos.
+
+O ensaio de 32 GiB testou falta de espaço, cancelamento, envio pendente, alteração da cópia de trabalho e interrupção de processo antes da troca. A pasta original permaneceu idêntica em cada caso e na versão retida após o sucesso. O Mac abriu a cópia sem acesso ao servidor. A extração independente de um pacote Apple Archive conferiu os bytes e o anexo de 70.001 bytes. O app mantém os atributos de quarentena. Uma atualização da data anônima só é admitida na cópia privada quando coincide com a data efetiva de montagem e preserva os demais atributos e sinalizadores.
+
+O ensaio SFTP em português e inglês incluiu cancelamento, confirmação, nova consulta ao formato e reabertura com o servidor desligado. A configuração não mudou e a comparação completa separou o rascunho da edição já publicada. O ensaio fornece as respostas ao diálogo no próprio processo de teste.
 
 ## RC28 · Em validação
 

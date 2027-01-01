@@ -1150,35 +1150,91 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
 }
 
 extension Manager {
-  private func expanding(_ id: UUID, _ step: DiskExpansion.Step) {
+  private func canChangeDisk(_ summary: Summary) -> Bool {
+    let id = summary.id
+    return profiles.contains(summary) && mounts[id] == nil && canReviewPending(id)
+      && unconfirmed[id] == nil && profileIssue == nil
+      && EditSession.exists(id) && summary.editingDisk == true
+  }
+
+  /// Read the saved format only on request. Do not decode a large
+  /// offline index while rendering a row or polling an idle mount.
+  func checkDiskFormat(
+    _ summary: Summary,
+    present: @escaping @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+  ) {
+    guard canChangeDisk(summary) else { return }
+    let id = summary.id
+    working[id] = L("Verificando formato…")
+    indexing.insert(id)
+    mountJobs[id] = Task {
+      let result: Result<DiskExpansion.Format, Error>
+      do {
+        result = .success(try await DiskExpansion.format(id))
+      } catch {
+        result = .failure(error)
+      }
+      indexing.remove(id)
+      mountJobs[id] = nil
+      working[id] = nil
+      guard !Task.isCancelled, canChangeDisk(summary) else { return }
+      switch result {
+      case .success(.hfs):
+        alert = L("Este disco já usa HFSX. Não há nada para converter.")
+      case .success(.unsealed):
+        alert = L(
+          "Este disco exFAT é anterior às verificações de integridade. Preserve a pasta do disco e exporte as edições antes de criar outro. A conversão direta está indisponível."
+        )
+      case .success(.exfat):
+        changeDisk(
+          summary, to: summary.editCapacity ?? .standard, upgrading: true, present: present)
+      case .failure(let error):
+        alert = error.localizedDescription
+      }
+    }
+  }
+
+  private func expanding(_ id: UUID, _ step: DiskExpansion.Step, upgrading: Bool) {
     guard indexing.contains(id), mountJobs[id]?.isCancelled != true else { return }
     switch step {
-    case .preparing: working[id] = L("Preparando ampliação…")
+    case .preparing:
+      working[id] = upgrading ? L("Preparando conversão…") : L("Preparando ampliação…")
     case .copying: working[id] = L("Copiando edições locais…")
     case .checking: working[id] = L("Conferindo o novo disco…")
     case .replacing:
       indexing.remove(id)
-      working[id] = L("Concluindo ampliação…")
+      working[id] = upgrading ? L("Concluindo conversão…") : L("Concluindo ampliação…")
     }
   }
 
   func expand(_ summary: Summary, to capacity: EditCapacity) {
+    changeDisk(summary, to: capacity, upgrading: false) { $0.runModal() }
+  }
+
+  private func changeDisk(
+    _ summary: Summary, to capacity: EditCapacity, upgrading: Bool,
+    present: @MainActor (NSAlert) -> NSApplication.ModalResponse
+  ) {
     let id = summary.id
-    func ready() -> Bool {
-      profiles.contains(summary) && mounts[id] == nil && canReviewPending(id)
-        && unconfirmed[id] == nil
-        && EditSession.exists(id) && summary.editingDisk == true
-    }
-    guard ready() else { return }
+    guard canChangeDisk(summary) else { return }
     let dialog = NSAlert()
-    dialog.messageText = String(format: L("Ampliar o disco para %d GiB?"), capacity.rawValue)
-    dialog.informativeText = L(
-      "O Mountly vai conferir os arquivos offline, incluindo edições locais. Mantenha o Mac ligado e os discos livres durante a operação. A versão anterior ficará em “Mostrar dados das ampliações”. Revise as edições antes de retomar o envio automático."
+    dialog.messageText =
+      upgrading
+      ? String(format: L("Converter “%@” de exFAT para HFSX?"), summary.name)
+      : String(format: L("Ampliar o disco para %d GiB?"), capacity.rawValue)
+    dialog.informativeText =
+      upgrading
+      ? String(
+        format: L(
+          "No exFAT, leituras simultâneas podem omitir itens de pastas grandes. Prepare o disco para uso offline e reserve %d GiB livres. A capacidade não muda. O HFSX diferencia maiúsculas e minúsculas, registra datas em segundos e remove a permissão de execução simulada do exFAT. O original ficará em “Mostrar discos anteriores”. Compare o conteúdo antes de retomar os envios."
+        ), capacity.rawValue * 2 + 1)
+      : L(
+        "O Mountly vai conferir os arquivos offline, incluindo edições locais. Mantenha o Mac ligado e os discos livres durante a operação. A versão anterior ficará em “Mostrar discos anteriores”. Revise as edições antes de retomar o envio automático."
     )
     dialog.addButton(withTitle: L("Cancelar"))
-    dialog.addButton(withTitle: L("Ampliar"))
-    guard dialog.runModal() == .alertSecondButtonReturn, ready() else { return }
-    working[id] = L("Preparando ampliação…")
+    dialog.addButton(withTitle: upgrading ? L("Converter") : L("Ampliar"))
+    guard present(dialog) == .alertSecondButtonReturn, canChangeDisk(summary) else { return }
+    working[id] = upgrading ? L("Preparando conversão…") : L("Preparando ampliação…")
     indexing.insert(id)
     mountJobs[id] = Task {
       defer {
@@ -1191,35 +1247,46 @@ extension Manager {
         var credentials = try await accountForRead(summary)
         try Task.checkCancellation()
         let requested = credentials.profile
-        let receipt = try await DiskExpansion.run(credentials, to: capacity) { [weak self] step in
+        let receipt = try await DiskExpansion.run(
+          credentials, to: capacity, upgrading: upgrading
+        ) { [weak self] step in
           try Task.checkCancellation()
           guard let self else { throw CancellationError() }
           if step == .replacing { try await self.requireCurrentProfile(requested) }
-          await self.expanding(id, step)
+          await self.expanding(id, step, upgrading: upgrading)
         }
         working[id] = nil
-        credentials.profile.editCapacity = capacity
-        do {
-          try save(credentials)
-        } catch {
-          alert = L(
-            "O disco foi ampliado, mas não foi possível atualizar a capacidade na configuração.")
+        if !upgrading {
+          credentials.profile.editCapacity = capacity
+          do {
+            try save(credentials)
+          } catch {
+            alert = L(
+              "O disco foi ampliado, mas não foi possível atualizar a capacidade na configuração.")
+          }
         }
         if receipt.synchronized {
-          let message = L(
-            "Disco ampliado. Monte e revise as edições antes de retomar o envio automático.")
+          let message =
+            upgrading
+            ? L(
+              "Disco convertido para HFSX. Monte e use “Comparar conteúdo” antes de retomar o envio automático."
+            )
+            : L("Disco ampliado. Monte e revise as edições antes de retomar o envio automático.")
           remember(message)
           if alert == nil { alert = message }
         } else {
           alert = L(
-            "O disco foi ampliado, mas o macOS não confirmou a gravação final. Preserve as duas versões e confira o disco."
+            "O macOS não confirmou a gravação final do novo disco. Preserve as duas versões e confira o disco."
           )
         }
       } catch let blocked as Mount.Unconfirmed {
         hold(blocked, for: id)
         alert = blocked.localizedDescription
       } catch is CancellationError {
-        remember(L("Ampliação cancelada. O disco original foi preservado."))
+        remember(
+          upgrading
+            ? L("Conversão cancelada. O disco original foi preservado.")
+            : L("Ampliação cancelada. O disco original foi preservado."))
       } catch {
         alert = error.localizedDescription
       }

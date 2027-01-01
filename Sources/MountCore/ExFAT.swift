@@ -13,6 +13,44 @@ private func rotate<T: FixedWidthInteger & UnsignedInteger>(_ n: T, _ byte: UInt
   ((n >> 1) | (n << (T.bitWidth - 1))) &+ T(byte)
 }
 enum ExFAT {
+  /// Shared by initial layout and the capacity check on a closed legacy disk.
+  struct Geometry {
+    let block: Int
+    let count: Int
+    var fatSectors: Int { (count + 2 + 127) / 128 }
+    var heap: Int { ((128 + fatSectors + 127) / 128) * 128 }
+    var size: Int { position(count + 2) }
+
+    func position(_ cluster: Int) -> Int { heap * 512 + (cluster - 2) * block }
+    func blocks(_ bytes: Int) -> Int { (bytes + block - 1) / block }
+
+    init(
+      folders: [LocalImage.Directory], total: Int, entries: Int, editing: Bool,
+      capacity: EditCapacity
+    ) throws {
+      var width = editing ? 128 << 10 : 32 << 10
+      while total / width > 262_144 && width < 1 << 20 { width *= 2 }
+      var bytes = 0
+      for folder in folders {
+        guard folder.bytes >= 0, folder.bytes <= (16 << 40) - bytes else {
+          throw CatalogFile.damaged
+        }
+        bytes += folder.bytes
+      }
+      // Leave room for alignment, allocation metadata and probes near both ends.
+      block = width
+      func units(_ length: Int) -> Int { (length + width - 1) / width }
+      count = max(
+        units(64 << 20),
+        units(total) + entries + units(bytes) + units(editing ? capacity.bytes : 16 << 20) + 64)
+    }
+  }
+
+  static func unixTime(_ date: Date) -> Int {
+    let seconds = date.timeIntervalSince1970
+    return Int(max(315_532_800, min(4_354_819_199, seconds))) / 2 * 2
+  }
+
   private static let upper: [UInt16] = (0...65535).map { i in
     guard let scalar = Unicode.Scalar(i) else { return UInt16(i) }
     let chars = scalar.properties.uppercaseMapping.utf16
@@ -114,7 +152,7 @@ enum ExFAT {
     data[start] = 0x85
     data[start + 1] = UInt8(count / 32 - 1)
     data[start + 4] = item.directory ? 0x10 : 0x20
-    var time = time_t(max(315_532_800, min(4_354_819_199, item.modified.timeIntervalSince1970)))
+    var time = time_t(unixTime(item.modified))
     var t = tm()
     gmtime_r(&time, &t)
     let day = (Int(t.tm_year) - 80) * 512 + (Int(t.tm_mon) + 1) * 32 + Int(t.tm_mday)

@@ -58,6 +58,7 @@ unset MOUNTLY_BENCH_PRESSURE MOUNTLY_BENCH_CYCLES MOUNTLY_BENCH_WARMUP MOUNTLY_B
 unset MOUNTLY_RULE_CAPTIONS
 unset MOUNTLY_POWER_PHASE MOUNTLY_POWER_ROOT MOUNTLY_POWER_PROFILE
 unset MOUNTLY_UPDATE_LAB MOUNTLY_UPDATE_VERSION MOUNTLY_RELEASE_FEED
+unset MOUNTLY_FORMAT_UPGRADE MOUNTLY_UPGRADE_TEST MOUNTLY_LEGACY_EDIT_SMOKE
 unset MOUNTLY_EXPAND_TEST MOUNTLY_EXPAND_ROOT MOUNTLY_EXPAND_ID MOUNTLY_EXPAND_PHASE
 unset MOUNTLY_DRAG_ROOT MOUNTLY_DRAG_PORT
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
@@ -261,6 +262,7 @@ echo "S3 disk-backed catalogs, grouped names, selections and version changes"
 echo "Saved HFSX and legacy exFAT maps, expansion, metadata and simultaneous edits"
 MOUNTLY_NATIVE_EDIT=1 swift test --skip-build --no-parallel \
   --filter 'expandPrivateEditableImages|mountedEditRequiresIndependentFileAndRealParents'
+MOUNTLY_UPGRADE_TEST=1 swift test --skip-build --no-parallel --filter mirrorLegacyDiskOntoANewFilesystem
 MOUNTLY_GROW_EDIT=4096 swift test --skip-build --filter pasteLargeFolderOnEmptyEditableDisk
 MOUNTLY_PARALLEL_EDIT=100000 MOUNTLY_PARALLEL_ROUNDS=6 swift test --skip-build --filter parallelEditableDirectory
 echo "Concurrent edit review, cancellation and stale drafts"
@@ -388,6 +390,12 @@ done
 for scenario in move same lost; do
     "$python" scripts/finder_network_drag.py "$scenario" --mib 128 --probe --skip-build --slow
 done
+if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 65 << 30)'; then
+    echo "Offline exFAT conversion, interruption and retained disk"
+    MOUNTLY_MINIO="$minio" MOUNTLY_EXPAND_TEST=1 MOUNTLY_FORMAT_UPGRADE=1 "$python" scripts/fixtures.py
+else
+    echo "SKIP format upgrade needs 65 GiB free on the test volume"
+fi
 if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 129 << 30)'; then
     echo "Offline disk expansion and cancellation before exchange"
     MOUNTLY_MINIO="$minio" MOUNTLY_EXPAND_TEST=1 "$python" scripts/fixtures.py
@@ -467,6 +475,10 @@ for lang in pt-BR en; do
     MOUNTLY_MINIO="$minio" MOUNTLY_LANG="$lang" MOUNTLY_REVIEW_PROGRESS=1 MOUNTLY_MANAGER_TEST=1 "$python" scripts/fixtures.py
     MOUNTLY_PROGRESS_TEST=1 MOUNTLY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
     cp ".build/views/$lang/review.png" ".build/views/$lang/manual.png"
+    if "$python" -c 'import shutil, tempfile, sys; sys.exit(shutil.disk_usage(tempfile.gettempdir()).free < 65 << 30)'; then
+        MOUNTLY_EDIT_SMOKE=1 MOUNTLY_LEGACY_EDIT_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
+        cp ".build/views/$lang/review.png" ".build/views/$lang/legacy-review.png"
+    fi
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_DRAFT_HISTORY_TEST=1 "$python" scripts/network_benchmark.py "$lang"
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_AUTO_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"
     MOUNTLY_EDIT_SMOKE=1 MOUNTLY_EDITOR_SMOKE=1 "$python" scripts/network_benchmark.py "$lang"

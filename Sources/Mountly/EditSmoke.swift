@@ -274,6 +274,58 @@
     )
   }
 
+  @MainActor private func exerciseDiskConversion(
+    _ model: Manager, id: UUID, report: (String) -> Void
+  ) async throws {
+    guard let profile = model.profiles.first(where: { $0.id == id }), model.mounts[id] == nil
+    else { throw Failure("Missing closed workspace") }
+    func waitForMenu() async throws {
+      var last: String?
+      for _ in 0..<600 where model.busy {
+        if let step = model.working[id], step != last {
+          report(step)
+          last = step
+        }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      guard !model.busy, model.profiles.contains(profile) else {
+        throw Failure("Conversion did not settle or changed configuration")
+      }
+    }
+    var prompts = 0
+    model.checkDiskFormat(profile) { dialog in
+      if dialog.messageText.contains(profile.name), dialog.messageText.contains("HFSX"),
+        dialog.buttons.map(\.title) == [L("Cancelar"), L("Converter")],
+        dialog.informativeText.contains("65 GiB")
+      {
+        prompts += 1
+      }
+      return .alertFirstButtonReturn
+    }
+    try await waitForMenu()
+    guard prompts == 1, try await DiskExpansion.format(id) == .exfat,
+      !FileManager.default.fileExists(atPath: DiskExpansion.archive(id).path)
+    else { throw Failure("Cancel must keep the previous edit disk") }
+    model.checkDiskFormat(profile) { _ in
+      prompts += 1
+      return .alertSecondButtonReturn
+    }
+    try await waitForMenu()
+    guard prompts == 2, try await DiskExpansion.format(id) == .hfs,
+      model.alert?.contains("HFSX") == true
+    else { throw Failure("Conversion failed: \(model.alert ?? "-")") }
+    model.alert = nil
+    model.checkDiskFormat(profile) { _ in
+      prompts += 1
+      return .alertFirstButtonReturn
+    }
+    try await waitForMenu()
+    guard prompts == 2, model.alert == L("Este disco já usa HFSX. Não há nada para converter.")
+    else { throw Failure("Unexpected repeated conversion") }
+    model.alert = nil
+    print("PASS menu conversion cancelled, confirmed once, no second prompt or profile change")
+  }
+
   @MainActor func exerciseEditableDisk(
     _ model: Manager, ids: inout [UUID], env: [String: String], port: Int, known: String
   ) async throws {
@@ -293,7 +345,21 @@
     p.keepDrafts = env["MOUNTLY_DRAFT_HISTORY_TEST"] == "1"
     p.recordActivity = p.historyOnly
     ids.append(p.id)
-    try model.save(Account(p, secret: "fixture-only"))
+    let account = Account(p, secret: "fixture-only")
+    try model.save(account)
+    let upgrade = env["MOUNTLY_LEGACY_EDIT_SMOKE"] == "1"
+    let started = ContinuousClock.now
+    func report(_ stage: String) {
+      guard upgrade else { return }
+      let line = "FORMAT \(started.duration(to: .now)) \(stage)\n"
+      try? FileHandle.standardOutput.write(contentsOf: Data(line.utf8))
+    }
+    report("prepare")
+    if upgrade {
+      try await EditSession.seedLegacyFixture(
+        Storage(account), base: EditSession.root, journals: Journal.root)
+    }
+    report("mount")
     model.mount(Summary(p))
     for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
     do {
@@ -302,6 +368,11 @@
       }
       guard let serviceBridge = model.bridges[p.id] else {
         throw Failure("Missing service volume")
+      }
+      guard serviceBridge.legacyEditingDisk == upgrade else { throw Failure("Wrong disk format") }
+      if upgrade {
+        report("mounted")
+        try capture(Panel(model: model).row(Summary(p)).padding(12).frame(width: 368), "legacy-row")
       }
       let serviceSelection = try await FinderSelection.resolve(
         point.appendingPathComponent("Hello.txt"), root: point, bridge: serviceBridge)
@@ -399,8 +470,10 @@
       }
       guard sent == ["Hello.txt"], try await session.review().map(\.path) == ["Draft.txt"]
       else { throw Failure("Selection failed") }
+      report("eject")
       await model.eject(p.id)
       guard model.mounts[p.id] == nil else { throw Failure("Ejection failed") }
+      report("detached")
     }
     guard let signal = env["MOUNTLY_STOP_TEST_SERVER"] else {
       throw Failure("Missing test harness")
@@ -413,14 +486,19 @@
     guard !FileManager.default.fileExists(atPath: signal) else {
       throw Failure("Server still active")
     }
+    report("server stopped")
+    if upgrade { try await exerciseDiskConversion(model, id: p.id, report: report) }
+    report("mount")
     model.mount(Summary(p))
     for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(100)) }
     guard let reopened = model.mounts[p.id], let disk = model.bridges[p.id],
+      !disk.legacyEditingDisk,
       try Data(contentsOf: reopened.appendingPathComponent("Untouched.bin"))
         == Data(repeating: 42, count: 1 << 20),
       try await disk.edits?.review(compareContent: true).map(\.path) == ["Draft.txt"],
       await disk.storage.statistics().requests == 0
     else { throw Failure("Disconnected disk unavailable") }
+    report("remounted")
     guard let editSession = disk.edits else { throw Failure("Missing edit disk") }
     let textFilter = SearchFilter(.files, fileExtension: "txt")
     let page = try await editSession.searchDisk("", filter: textFilter)
@@ -529,7 +607,9 @@
     }
     await model.eject(p.id)
     guard model.mounts[p.id] == nil else { throw Failure("Offline ejection failed") }
+    report("offline eject")
     try FileManager.default.removeItem(at: EditSession.directory(p.id))
+    if upgrade { try FileManager.default.removeItem(at: DiskExpansion.archive(p.id)) }
     try model.remove(p.id)
     print(
       "PASS • offline remount after server shutdown, content review, selected upload, pending draft, ejection"

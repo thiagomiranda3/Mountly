@@ -191,6 +191,14 @@ struct ReviewEdits: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
+      if model.bridges[id]?.legacyEditingDisk == true {
+        Label(
+          L(
+            "No exFAT, pastas grandes podem parecer incompletas. Preserve a origem. Em “Uso offline”, prepare o disco inteiro e use “Comparar conteúdo”. Depois, ejete pelo Mountly e escolha “Verificar formato do disco…” no menu da conexão."
+          ),
+          systemImage: "exclamationmark.triangle"
+        ).font(.caption).fixedSize(horizontal: false, vertical: true)
+      }
       AutomaticControls(model: model, id: id).font(.caption).controlSize(.small).disabled(busy)
       Picker("", selection: $page) {
         Text(L("Alterações")).tag(0)

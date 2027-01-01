@@ -1,4 +1,4 @@
-"""Exercise an offline expansion in fresh processes with two real exFAT maps."""
+"""Exercise a disk expansion or exFAT upgrade in fresh processes with real volumes."""
 import asyncio
 import hashlib
 import json
@@ -23,6 +23,7 @@ def fingerprint(disk):
 
 
 async def run(base, s3, env):
+    upgrade = env.get("MOUNTLY_FORMAT_UPGRADE") == "1"
     root = base / "expansion"
     root.mkdir(mode=0o700)
     identifier = str(uuid.uuid4()).upper()
@@ -35,6 +36,9 @@ async def run(base, s3, env):
         "blank.txt": b"",
         "partial.bin": b"P" * ((2 << 20) + 37),
     }
+    if upgrade:
+        known["tick.txt"] = b"abcdefgh"
+        known["steady.txt"] = b"original"
     bucket = "mountly-test"
     for key, value in known.items():
         s3.put_object(Bucket=bucket, Key=prefix + key, Body=value)
@@ -70,7 +74,7 @@ async def run(base, s3, env):
         # The platform Python exposes birth time only as floating point.
         assert abs(data.st_birthtime - (created + cnanos / 1e9)) < 0.000001
         assert Path(str(file) + "/..namedfork/rsrc").read_bytes() == b"T" * 70001
-    print("PASS aa verified 24 exFAT timestamp pairs and resource forks", flush=True)
+    print("PASS aa verified 24 disk timestamp pairs and resource forks", flush=True)
     before = fingerprint(disk)
     selections = {k: v for k, v in before.items() if k.startswith("OfflineSelections/")}
     assert len(selections) == 2
@@ -93,9 +97,11 @@ async def run(base, s3, env):
     assert marked.name == "Marcado.txt" and marked.read_bytes() == b"87654321"
     assert Path(str(marked) + "/..namedfork/rsrc").read_bytes() == b"T" * 70001
     assert subprocess.check_output(["/usr/bin/xattr", "-px", "org.mountly.example", marked]).split() == [b"07", b"2A", b"05"]
-    print("PASS independent archive from remounted expanded exFAT volume", flush=True)
+    print("PASS independent archive from remounted HFSX volume", flush=True)
     assert fingerprint(previous) == before
-    if shutil.disk_usage(root).free >= 257 << 30:
+    if upgrade:
+        print("PASS exFAT to HFSX at 32 GiB, no remote write", flush=True)
+    elif shutil.disk_usage(root).free >= 257 << 30:
         middle = fingerprint(disk)
         await execute("larger")
         retained = (root / (root / "larger-retained").read_text()).resolve()
@@ -110,5 +116,5 @@ async def run(base, s3, env):
     assert {entry["Key"] for entry in objects["Contents"]} == {prefix + k for k in known}
     for k, expected in known.items():
         assert s3.get_object(Bucket=bucket, Key=prefix + k)["Body"].read() == expected
-    print("PASS expanded 32 to 64 GiB, old disk byte-identical, original S3 objects intact", flush=True)
+    print("PASS old disk byte-identical, original S3 objects intact", flush=True)
     return 0

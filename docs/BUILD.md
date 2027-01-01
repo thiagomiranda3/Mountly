@@ -1691,6 +1691,23 @@ O último comando cria uma imagem local de leitura com nomes sintéticos, sem re
 
 A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
 
+### Conversão de exFAT para HFSX
+
+Use uma sessão gráfica do macOS, a partir da raiz do repositório. Os comandos criam dados descartáveis. O ensaio de duas pastas largas usa imagens esparsas sem a troca de diretório. A troca completa no MinIO e o ensaio do menu com SFTP exigem APFS com pelo menos 65 GiB livres no volume temporário.
+
+```sh
+MOUNTLY_UPGRADE_TEST=1 python3 scripts/test_resources.py -- swift test --no-parallel --filter 'mirrorLegacyDiskOntoANewFilesystem|diskFormatInspection|conversionReview|conversionUsesLast|convertedHiddenRecords|upgradingPreserves'
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_EXPAND_TEST=1 MOUNTLY_FORMAT_UPGRADE=1 .build-fixtures/bin/python scripts/fixtures.py
+for lang in pt-BR en; do
+    MOUNTLY_EDIT_SMOKE=1 MOUNTLY_LEGACY_EDIT_SMOKE=1 .build-fixtures/bin/python scripts/network_benchmark.py "$lang"
+done
+```
+
+- **Duas raízes.** Os dois mapas exFAT contêm 1.024 entradas. Uma das raízes usa a pasta virtual. A comparação inclui um arquivo oculto com atributos, diretório vazio, nomes acentuados, anexos, registros AppleDouble brutos, renomeação e remoção. A troca de um único atributo deve invalidar o resumo do disco.
+- **Vários processos.** O MinIO fornece a base inicial de 32 GiB. A partir da segunda abertura, a credencial é inválida. A rotina encerra um processo antes da troca, altera uma cópia de trabalho e adiciona um envio pendente em fases distintas. Cada falha deve preservar o conteúdo da pasta original. Uma execução completa reabre a nova base, confere o conteúdo do servidor e extrai o pacote de recuperação com `aa`.
+- **Menu.** O app de teste monta um disco antigo em SFTP e separa uma edição enviada de um rascunho. Ao desligar o servidor, o ensaio executa o comando do menu e fornece as respostas ao alerta sem mostrar uma janela ao usuário. Primeiro cancela, depois confirma e repete a consulta ao formato. Exige o mesmo perfil e zero requisições na reabertura.
+- **Compatibilidade.** O mapa `hfsxFromExFATV1` usa a precisão de dois segundos dos originais exFAT na comparação rápida. A imagem preserva as datas remotas exatas. Mapas com identificadores ambíguos são recusados. O registro do estado original permanece separado da cópia em HFSX.
+
 ### Edição em pastas grandes
 
 Para testar sem credenciais pessoais, use uma sessão gráfica do macOS. Execute os comandos a partir da raiz do repositório após preparar o ambiente de testes. Acompanhe o [consumo de recursos durante as montagens](#acompanhamento-de-baterias-longas-no-mac).

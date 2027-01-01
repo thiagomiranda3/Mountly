@@ -13,8 +13,30 @@ package enum DiskExpansion {
     package let synchronized: Bool
   }
 
+  package enum Format: Sendable { case hfs, exfat, unsealed }
+
+  private struct Header: Decodable {
+    let sealed: Bool?
+    let image: LocalImage.StoredFormat
+  }
+
+  @concurrent package static func format(_ id: UUID, base: URL = EditSession.root) async throws
+    -> Format
+  {
+    let url = base.appendingPathComponent(id.uuidString).appendingPathComponent("base.plist")
+    let header = try DiskState.read(Header.self, from: url) {
+      $0.sealed == nil && !$0.image.isHFS
+    }
+    try Task.checkCancellation()
+    guard header.sealed == true else {
+      guard !header.image.isHFS else { throw damaged }
+      return .unsealed
+    }
+    return header.image.isHFS ? .hfs : .exfat
+  }
+
   static var damaged: Failure {
-    Failure(L("Não foi possível conferir o disco ampliado. O disco anterior foi preservado."))
+    Failure(L("Não foi possível conferir a nova cópia. O disco anterior foi preservado."))
   }
 
   /// Both trees use the same volume. Keep the ID as the last path component
@@ -33,16 +55,22 @@ package enum DiskExpansion {
     }
     guard info.st_mode & S_IFMT == S_IFDIR,
       try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty
-    else { throw Failure(L("Resolva os envios pendentes antes de ampliar o disco.")) }
+    else { throw Failure(L("Resolva os envios pendentes antes de alterar o disco.")) }
   }
 
-  static func checkSpace(_ capacity: EditCapacity, in base: URL, limit: Int64?) throws {
-    guard capacity != .standard else {
+  static func checkSpace(
+    _ capacity: EditCapacity, in base: URL, limit: Int64?, upgrading: Bool = false
+  ) throws {
+    guard upgrading || capacity != .standard else {
       throw Failure(L("Escolha uma capacidade maior que a atual."))
     }
     let available = try base.resourceValues(forKeys: [.volumeAvailableCapacityKey])
       .volumeAvailableCapacity.map(Int64.init)
-    try capacity.check(available: available.map { min($0, limit ?? Int64.max) }, originals: 0)
+    guard let available else { throw Failure(L("Espaço insuficiente no Mac."), 507) }
+    // A 32 GiB upgrade has the same two-copy requirement as an expansion.
+    try EditSession.requireFreeSpace(
+      min(available, limit ?? Int64.max), incoming: Int64(capacity.bytes),
+      backup: Int64(capacity.bytes))
   }
 
   private static func make(_ url: URL) throws {
@@ -111,7 +139,7 @@ package enum DiskExpansion {
         } else {
           guard clonefile(current.path, to.path, UInt32(CLONE_NOFOLLOW)) == 0 else {
             if errno == ENOSPC { throw Failure(L("Espaço insuficiente no Mac."), 507) }
-            throw Failure(L("Não foi possível clonar os dados locais. A expansão requer APFS."))
+            throw Failure(L("Não foi possível clonar os dados locais. Esta operação requer APFS."))
           }
         }
       }
@@ -133,7 +161,8 @@ package enum DiskExpansion {
   /// The commit check runs after the new volume has been ejected, mounted
   /// again and fully compared. It can only veto a commit, never authorize it.
   @concurrent package static func run(
-    _ requested: Account, to capacity: EditCapacity, base: URL = EditSession.root,
+    _ requested: Account, to capacity: EditCapacity, upgrading: Bool = false,
+    base: URL = EditSession.root,
     journals: URL = Journal.root, spaceLimit: Int64? = nil,
     progress: @Sendable (Step) async throws -> Void = { _ in }
   ) async throws -> Receipt {
@@ -148,10 +177,11 @@ package enum DiskExpansion {
     let prior = replacement.appendingPathComponent(id.uuidString, isDirectory: true)
     let fm = FileManager.default
     guard account.profile.writableDisk,
+      !upgrading || (account.profile.editCapacity ?? .standard) == capacity,
       fm.fileExists(atPath: folder.appendingPathComponent("base.plist").path)
     else { throw damaged }
     try checkPending(id, journals)
-    try checkSpace(capacity, in: folder, limit: spaceLimit)
+    try checkSpace(capacity, in: folder, limit: spaceLimit, upgrading: upgrading)
     // Keep the active disk locked for the entire operation, including exchange.
     let owner = try EditSession(storage: Storage(account), base: base, journals: journals)
     defer { withExtendedLifetime(owner) {} }
@@ -189,10 +219,10 @@ package enum DiskExpansion {
     defer { withExtendedLifetime(target) {} }
     let original = try await source.expansionBridge(.source)
     guard let image = original.image else { throw damaged }
-    try await target.writeExpandedBase(image, to: capacity)
+    try await target.writeExpandedBase(image, to: capacity, upgrading: upgrading)
     let larger = try await target.expansionBridge(.newMap)
     try await target.checkExpansionOriginals()
-    try checkSpace(capacity, in: folder, limit: spaceLimit)
+    try checkSpace(capacity, in: folder, limit: spaceLimit, upgrading: upgrading)
     try Task.checkCancellation()
     do {
       safeToRemove = false
@@ -202,7 +232,9 @@ package enum DiskExpansion {
       mounts.append(View(bridge: larger, point: b))
       safeToRemove = true
       try await progress(.copying)
-      let expected = try ExpansionTree.mirror(a, owner: original, to: b, targetOwner: larger)
+      let expected = try ExpansionTree.mirror(
+        a, owner: original, to: b, targetOwner: larger,
+        upgrade: upgrading ? await source.conversionReview() : nil)
       while !mounts.isEmpty { try await closeLast() }
       try Task.checkCancellation()
       try await progress(.checking)

@@ -11,6 +11,7 @@ extension EditSession {
     let originalEntries: [String: Entry]
     let revisions: [String: Revision]
     var hfs = false
+    var exFATDates = false
     #if DEBUG
       var duringScan: (@Sendable (URL) throws -> Void)?
     #endif
@@ -27,20 +28,22 @@ extension EditSession {
         && stamp.bytes == old.size
     }
     // The synthetic exFAT directory timestamps use two-second UTC units.
-    let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
-    return stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size
+    return stamp.seconds == ExFAT.unixTime(old.modified) && stamp.nanos == 0
+      && stamp.bytes == old.size
   }
 
   nonisolated func candidate(
     _ path: String, _ s: stat, url: URL, force: Bool, previous: Revision?, original: Entry?,
-    hfs: Bool
+    hfs: Bool, exFATDates: Bool
   ) throws -> Change? {
     guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
     if hfs { try Self.requireIndependent(s) }
     let stamp = Stamp(s)
     let old = previous?.remote ?? original
     guard old?.directory != true else { throw changed }
-    if !force, Self.unchanged(stamp, previous: previous, original: original, hfs: hfs) {
+    if !force,
+      Self.unchanged(stamp, previous: previous, original: original, hfs: hfs && !exFATDates)
+    {
       return nil
     }
     return Change(
@@ -78,7 +81,7 @@ extension EditSession {
         guard previewHints[visible] == nil else { return false }
         return Self.unchanged(
           Stamp(bytes: bytes, time: time), previous: tree.revisions[path],
-          original: tree.originalEntries[path], hfs: tree.hfs)
+          original: tree.originalEntries[path], hfs: tree.hfs && !tree.exFATDates)
       }
     }
     if let container = tree.container, let mount = tree.mount,
@@ -110,7 +113,8 @@ extension EditSession {
         guard
           let item = try candidate(
             path, s, url: url, force: force || hints[visible] != nil,
-            previous: tree.revisions[path], original: tree.originalEntries[path], hfs: tree.hfs)
+            previous: tree.revisions[path], original: tree.originalEntries[path], hfs: tree.hfs,
+            exFATDates: tree.exFATDates)
         else { continue }
         try Task.checkCancellation()
         guard let change = try inspect(item, url) else { continue }

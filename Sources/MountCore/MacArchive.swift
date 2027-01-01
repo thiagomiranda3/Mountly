@@ -126,6 +126,12 @@ package final class MacArchive: Sendable {
   }
 
   @concurrent package static func prepare(_ source: URL) async throws -> MacArchive {
+    try await prepare(source, edit: nil)
+  }
+
+  @concurrent fileprivate static func prepare(_ source: URL, edit: EditSession?) async throws
+    -> MacArchive
+  {
     let fm = FileManager.default
     let name = source.lastPathComponent
     guard source.isFileURL, validComponent(name), !name.hasPrefix("._") else { throw invalid }
@@ -156,10 +162,15 @@ package final class MacArchive: Sendable {
     try evidence.restoreDates(on: snapshot, distinctFrom: source)
     let staged = try Proof(snapshot)
     guard staged.matchesDataAndDates(evidence) else { throw invalid }
-    // The system can attach quarantine on the way from exFAT to APFS.
-    // Keep it intact. The package must reproduce this staged proof exactly.
+    // A mounted edit disk can apply its own effective quarantine date to
+    // this private copy. Never modify it. The archive must reproduce the
+    // complete staged proof and the source must still match its own proof.
     if staged.attributes != evidence.attributes {
-      try MacMetadata.verifyCopy(from: source, to: snapshot)
+      if let edit {
+        try await edit.verifyRetainedMetadata(from: source, to: snapshot)
+      } else {
+        try MacMetadata.verifyCopy(from: source, to: snapshot)
+      }
     }
     try encode(input, to: archive)
     try Task.checkCancellation()
@@ -257,7 +268,7 @@ extension EditSession {
   /// and validate it again afterwards. This never marks an edit as sent.
   package func archive(_ change: Change) async throws -> MacArchive {
     guard let bound = try bindForReview([change]).first else { throw invalid }
-    let result = try await MacArchive.prepare(file(change.path))
+    let result = try await MacArchive.prepare(file(change.path), edit: self)
     _ = try bindForReview([bound])
     return result
   }

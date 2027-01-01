@@ -198,6 +198,31 @@ package actor EditSession {
     try Task.checkCancellation()
     try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
   }
+  #if DEBUG || MOUNTLY_BENCH
+    /// Seed a brand new disposable workspace using the old exFAT geometry.
+    /// Smoke tests use a separate temporary application root.
+    @concurrent package static func seedLegacyFixture(
+      _ client: Storage, base: URL, journals: URL
+    ) async throws {
+      let p = client.profile
+      guard p.host == "127.0.0.1", p.writableDisk,
+        base != root || CommandLine.arguments.contains("--smoke-test")
+      else { throw DiskExpansion.damaged }
+      let fresh = try await LocalImage.build(client, journalRoot: journals)
+      let image = try fresh.legacyTestImage(label: p.name)
+      let destination = base.appendingPathComponent(p.id.uuidString)
+      try FileManager.default.createDirectory(
+        at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      guard !image.isHFS, mkdir(destination.path, 0o700) == 0 else { throw DiskExpansion.damaged }
+      let seed = try EditSession(storage: client, base: base, journals: journals)
+      try withExtendedLifetime(seed) {
+        try DiskState.write(
+          Base(target: diskTarget(p), image: image, sealed: true),
+          to: destination.appendingPathComponent("base.plist"))
+      }
+    }
+  #endif
+
   private struct Base: Codable {
     let target: String
     let image: LocalImage
@@ -267,6 +292,7 @@ package actor EditSession {
     }
   }
   private(set) var hfs = false
+  private var exFATDates = false
   var originalDirectories: [LocalImage.Directory]?
   var revisions = [String: Revision]() {
     didSet { reviewGeneration &+= 1 }
@@ -341,7 +367,7 @@ package actor EditSession {
         guard prior == nil, try ShadowIntegrity.identity(shadow) == nil else { throw invalid }
       case .source, .verification:
         guard case .closed = prior?.shadow else {
-          throw Failure(L("Monte e ejete o disco pelo Mountly antes de ampliar."))
+          throw Failure(L("Antes de continuar, monte o disco e ejete pelo Mountly."))
         }
       }
     }
@@ -386,6 +412,7 @@ package actor EditSession {
     }
     guard !image.isHFS || sealed else { throw invalid }
     hfs = image.isHFS
+    exFATDates = image.exFATDates
     originalEntries = image.originals
     originalDirectories = image.directories
     for path in revisions.keys {
@@ -401,7 +428,7 @@ package actor EditSession {
     }
     if expansion != nil {
       guard sealed, try missingOriginals().isEmpty else {
-        throw Failure(L("Prepare todos os originais offline antes de ampliar o disco."))
+        throw Failure(L("Prepare todos os originais offline antes de alterar o disco."))
       }
       container = image.container
       await image.useOriginals(in: archive, sealed: true, offlineOnly: true)
@@ -441,7 +468,7 @@ package actor EditSession {
   }
   func requireClosedForExpansion() throws {
     guard let old = try Self.priorPoint(in: directory), case .closed = old.shadow else {
-      throw Failure(L("Monte e ejete o disco pelo Mountly antes de ampliar."))
+      throw Failure(L("Antes de continuar, monte o disco e ejete pelo Mountly."))
     }
   }
 
@@ -450,8 +477,11 @@ package actor EditSession {
     return try Bridge(storage, image: image, edits: self, journalRoot: journals)
   }
 
-  func writeExpandedBase(_ original: LocalImage, to capacity: EditCapacity) throws {
-    let image = try original.expanded(label: storage.profile.name, to: capacity)
+  func writeExpandedBase(
+    _ original: LocalImage, to capacity: EditCapacity, upgrading: Bool = false
+  ) throws {
+    let image = try original.expanded(
+      label: storage.profile.name, to: capacity, upgrading: upgrading)
     try DiskState.write(
       Base(target: target, image: image, sealed: true),
       to: directory.appendingPathComponent("base.plist"), durable: true)
@@ -594,7 +624,7 @@ package actor EditSession {
   func candidate(_ path: String, _ s: stat, url: URL, force: Bool) throws -> Change? {
     try candidate(
       path, s, url: url, force: force, previous: revisions[path], original: originalEntries[path],
-      hfs: hfs)
+      hfs: hfs, exFATDates: exFATDates)
   }
   static func auxiliary(_ name: String) -> Bool {
     [
@@ -612,7 +642,7 @@ package actor EditSession {
     guard let device else { throw invalid }
     let tree = ReviewTree(
       root: root, mount: mount, container: container, device: device,
-      originalEntries: originalEntries, revisions: revisions, hfs: hfs)
+      originalEntries: originalEntries, revisions: revisions, hfs: hfs, exFATDates: exFATDates)
     #if DEBUG
       var instrumented = tree
       instrumented.duringScan = duringScan

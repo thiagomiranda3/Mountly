@@ -67,6 +67,7 @@ package final class Bridge: @unchecked Sendable {
   package let edits: EditSession?
   package let openedAt = Date()
   package var isLocal: Bool { image != nil }
+  package var legacyEditingDisk: Bool { edits != nil && image?.isHFS == false }
   package static func local(
     _ storage: Storage, session: UInt64? = nil, journalRoot: URL = Journal.root,
     progress: (@Sendable (Int) async -> Void)? = nil

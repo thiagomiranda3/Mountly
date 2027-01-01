@@ -49,8 +49,8 @@ extension MacMetadata {
 
 extension EditSession {
   /// Separate a new date applied on copy from a changed edit. This
-  /// exception is limited to the active disk and its private recovery
-  /// directory. Exports to user folders retain their normal policy.
+  /// exception is limited to an active disk and a private recovery
+  /// copy or archive snapshot. Exports never change or clear quarantine.
   func verifyRetainedMetadata(from source: URL, to dest: URL) throws {
     var info = stat()
     guard let device, lstat(source.path, &info) == 0, info.st_dev == device,

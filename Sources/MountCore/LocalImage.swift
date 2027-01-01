@@ -4,7 +4,9 @@ import Foundation
 /// extent index are retained. Neither the virtual capacity nor file contents
 /// are allocated on the Mac. Image reads can span gaps or several files.
 package struct LocalImage: Sendable, Codable {
-  private enum CodingKeys: String, CodingKey { case directories, extents, hfsxV1, size, container }
+  private enum CodingKeys: String, CodingKey {
+    case directories, extents, hfsxV1, hfsxFromExFATV1, size, container
+  }
   var originals: [String: Entry] {
     var result = [String: Entry]()
     for folder in directories where folder.path != "/" {
@@ -18,9 +20,13 @@ package struct LocalImage: Sendable, Codable {
 
   /// Generate a different base from the saved entries, without fetching a
   /// new catalogue. Its sector offsets are never combined with the old shadow.
-  func expanded(label: String, to capacity: EditCapacity) throws -> LocalImage {
+  func expanded(label: String, to capacity: EditCapacity, upgrading: Bool = false) throws
+    -> LocalImage
+  {
     let folders = directories.filter { $0.path != "/" }
-    guard !folders.isEmpty, capacity != .standard else { throw Self.limitError }
+    guard !folders.isEmpty, upgrading ? !isHFS : capacity != .standard else {
+      throw Self.limitError
+    }
     var entries = 0
     var total = 0
     for folder in folders {
@@ -31,10 +37,19 @@ package struct LocalImage: Sendable, Codable {
         total += Int(entry.size)
       }
     }
+    if upgrading {
+      // A stale profile cannot downgrade an expanded disk. Reconstruct
+      // the exact exFAT geometry before choosing a new catalog.
+      let prior = try ExFAT.Geometry(
+        folders: folders, total: total, entries: entries, editing: true, capacity: capacity)
+      guard prior.size == size else { throw DiskExpansion.damaged }
+    }
     let replacement = try LocalImage(
       label: label, folders: folders, total: total, entries: entries,
-      editing: true, capacity: capacity, savedContainer: container, savedHFS: isHFS)
-    guard replacement.size > size, replacement.container == container, replacement.isHFS == isHFS
+      editing: true, capacity: capacity, savedContainer: container,
+      savedHFS: upgrading || isHFS, exFATDates: upgrading || exFATDates)
+    guard upgrading || replacement.size > size, replacement.container == container,
+      replacement.isHFS == (upgrading || isHFS)
     else {
       throw Failure(L("Escolha uma capacidade maior que a atual."))
     }
@@ -61,6 +76,9 @@ package struct LocalImage: Sendable, Codable {
   private var metadataFile: CatalogFile?
   private(set) var isHFS = false
   private var writableHFS = false
+  // Conversion preserves the mounted timestamps without rounding the
+  // original provider entries used to check a remote precondition.
+  private(set) var exFATDates = false
   private var memoryOnly = false
   var fileSystem: String { isHFS ? "hfs" : "exfat" }
   private var spilled = [CatalogFile.Slice]()
@@ -71,23 +89,42 @@ package struct LocalImage: Sendable, Codable {
     }
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(directories, forKey: .directories)
-    // Older decoders require "extents". They must reject, never reinterpret,
-    // a volume whose shadow refers to HFSX sectors.
-    try values.encode(extents, forKey: isHFS ? .hfsxV1 : .extents)
+    // Older decoders must reject layouts they cannot compare correctly.
+    // Even a reader that knows HFSX needs the two-second baseline of a
+    // converted exFAT disk to avoid overlooking a same-size local edit.
+    let layout: CodingKeys = exFATDates ? .hfsxFromExFATV1 : isHFS ? .hfsxV1 : .extents
+    try values.encode(extents, forKey: layout)
     try values.encode(size, forKey: .size)
     try values.encodeIfPresent(container, forKey: .container)
   }
+
+  // A menu command can identify an offline disk without instantiating
+  // any of its entries, extents or read cache. The actual rebuild must
+  // still validate the complete image under its session lock.
+  struct StoredFormat: Decodable {
+    let isHFS: Bool
+    init(from decoder: Decoder) throws {
+      isHFS = try LocalImage.layout(decoder.container(keyedBy: CodingKeys.self)) != .extents
+    }
+  }
+
+  private static func layout(_ values: KeyedDecodingContainer<CodingKeys>) throws -> CodingKeys {
+    let maps = [CodingKeys.extents, .hfsxV1, .hfsxFromExFATV1].filter(values.contains)
+    guard maps.count == 1 else { throw CatalogFile.damaged }
+    return maps[0]
+  }
+
   package init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     directories = try values.decode([Directory].self, forKey: .directories)
     size = try values.decode(Int.self, forKey: .size)
     container = try values.decodeIfPresent(String.self, forKey: .container)
-    let hfs = values.contains(.hfsxV1)
-    guard hfs != values.contains(.extents) else { throw CatalogFile.damaged }
-    extents = try values.decode([Extent].self, forKey: hfs ? .hfsxV1 : .extents)
-    isHFS = hfs
-    writableHFS = hfs
-    if hfs {
+    let layout = try Self.layout(values)
+    extents = try values.decode([Extent].self, forKey: layout)
+    isHFS = layout != .extents
+    writableHFS = isHFS
+    exFATDates = layout == .hfsxFromExFATV1
+    if isHFS {
       try validateSavedHFS()
     } else if extents.first?.start == 1024 {
       // The exFAT boot region always starts at byte zero.
@@ -240,11 +277,12 @@ package struct LocalImage: Sendable, Codable {
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
     capacity: EditCapacity, savedContainer: String? = nil, savedHFS: Bool? = nil,
-    catalog: LargeCatalog? = nil,
+    exFATDates: Bool = false, catalog: LargeCatalog? = nil,
     reserve: Int64 = 0, memoryOnly: Bool = false
   ) throws {
     self.catalog = catalog
     self.memoryOnly = memoryOnly
+    self.exFATDates = exFATDates
     // Old exFAT images could place a large root behind an extra folder
     // to bound the sector probes during attach. HFSX has a catalog tree,
     // so the real root is also the Finder drop target for new disks.
@@ -264,7 +302,7 @@ package struct LocalImage: Sendable, Codable {
       let built = try Self.hfsLayout(
         label: label, directories: layout,
         entries: entries + (container == nil ? 0 : 1), catalog: catalog, reserve: reserve,
-        memoryOnly: memoryOnly, capacity: editing ? capacity : nil)
+        memoryOnly: memoryOnly, capacity: editing ? capacity : nil, exFATDates: exFATDates)
       size = built.size
       extents = built.extents
       spilled = built.pages
@@ -273,20 +311,16 @@ package struct LocalImage: Sendable, Codable {
       writableHFS = editing
       return
     }
-    var block = editing ? 128 << 10 : 32 << 10
-    while total / block > 262144 && block < 1 << 20 { block *= 2 }
-    func blocks(_ bytes: Int) -> Int { (bytes + block - 1) / block }
-    // Budget for alignment, the allocation bitmap and unused space on both
-    // sides. The macOS image prober samples sectors near both ends.
-    let count = max(
-      blocks(64 << 20),
-      blocks(total) + entries + blocks(folders.reduce(0) { $0 + $1.bytes })
-        + blocks(editing ? capacity.bytes : 16 << 20) + 64)
-    let fatSectors = (count + 2 + 127) / 128
-    let heap = ((128 + fatSectors + 127) / 128) * 128
+    let geometry = try ExFAT.Geometry(
+      folders: folders, total: total, entries: entries, editing: editing, capacity: capacity)
+    let block = geometry.block
+    let count = geometry.count
+    let fatSectors = geometry.fatSectors
+    let heap = geometry.heap
     let heapByte = heap * 512
-    func position(_ cluster: Int) -> Int { heapByte + (cluster - 2) * block }
-    size = position(count + 2)
+    func position(_ cluster: Int) -> Int { geometry.position(cluster) }
+    func blocks(_ bytes: Int) -> Int { geometry.blocks(bytes) }
+    size = geometry.size
     let bitmapBytes = (count + 7) / 8
     let upcase = 2 + blocks(bitmapBytes)
     let root = upcase + blocks(ExFAT.table.count)
@@ -402,7 +436,7 @@ package struct LocalImage: Sendable, Codable {
   /// image. Catalog sorting must never change the file-to-block mapping.
   private static func hfsLayout(
     label: String, directories: [Directory], entries: Int, catalog: LargeCatalog?,
-    reserve: Int64, memoryOnly: Bool, capacity: EditCapacity?
+    reserve: Int64, memoryOnly: Bool, capacity: EditCapacity?, exFATDates: Bool
   ) throws -> HFSLayout {
     var hfs = try HFSBuilder(
       label: label, directories: directories.count, reserve: reserve, memoryOnly: memoryOnly)
@@ -441,7 +475,13 @@ package struct LocalImage: Sendable, Codable {
           } else {
             child = nil
           }
-          try hfs.add(item, to: i, child: child)
+          if exFATDates {
+            var record = item
+            record.modified = Date(timeIntervalSince1970: Double(ExFAT.unixTime(item.modified)))
+            try hfs.add(record, to: i, child: child)
+          } else {
+            try hfs.add(item, to: i, child: child)
+          }
           if !item.directory && item.size > 0 {
             files.append(Extent(start: start, end: start + Int(item.size), source: .file(i, j)))
           }
@@ -563,6 +603,16 @@ package struct LocalImage: Sendable, Codable {
   }
   #if DEBUG || MOUNTLY_BENCH
     var usesTemporaryIndex: Bool { metadataFile != nil || !spilled.isEmpty }
+
+    func legacyTestImage(label: String) throws -> LocalImage {
+      let folders = directories.filter { $0.path != "/" }
+      let entries = folders.flatMap(\.items)
+      return try LocalImage(
+        label: label, folders: folders,
+        total: entries.filter { !$0.directory }.reduce(0) { $0 + Int($1.size) },
+        entries: entries.count, editing: true, capacity: .standard, savedContainer: container,
+        savedHFS: false)
+    }
 
     static func directoryTestImage(
       _ items: [Entry], child: Bool = false, editing: Bool = false, legacy: Bool = false

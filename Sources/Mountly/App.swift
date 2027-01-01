@@ -366,6 +366,11 @@ struct Panel: View {
                   opening = nil
                   storedOriginals = p
                 }.disabled(!model.canReviewPending(id))
+                if writable {
+                  Button(L("Verificar formato do disco…")) {
+                    model.checkDiskFormat(p)
+                  }.disabled(!model.canReviewPending(id))
+                }
                 if writable, p.editCapacity != .extraLarge {
                   Menu(L("Ampliar disco de edição")) {
                     ForEach(
@@ -380,7 +385,7 @@ struct Panel: View {
                   }
                 }
                 if FileManager.default.fileExists(atPath: DiskExpansion.archive(id).path) {
-                  Button(L("Mostrar dados das ampliações")) {
+                  Button(L("Mostrar discos anteriores")) {
                     NSWorkspace.shared.open(DiskExpansion.archive(id))
                   }
                 }
@@ -420,6 +425,14 @@ struct Panel: View {
           .accessibilityLabel(L("Regra de montagem") + " · " + reason)
       }
       if writable && mounted {
+        if model.bridges[id]?.legacyEditingDisk == true {
+          Button {
+            detail = Detail(summary: p)
+          } label: {
+            Label(
+              L("Disco exFAT · conferir pastas grandes"), systemImage: "exclamationmark.triangle")
+          }.buttonStyle(.link).font(.caption)
+        }
         AutomaticControls(model: model, id: id).font(.caption).controlSize(.small)
           .disabled(model.working[id] != nil)
         HStack {

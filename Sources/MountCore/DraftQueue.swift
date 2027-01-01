@@ -93,6 +93,19 @@ package final class DraftQueue: @unchecked Sendable {
     }
   }
 
+  static let pathLimit = 512
+
+  // Merge without changing the identity of any existing draft. These
+  // hints never authorize a send, even if all changes fit in the queue.
+  func registerForReview(_ paths: Set<String>) throws {
+    guard !paths.isEmpty else { return }
+    try lock.withLock {
+      let added = paths.subtracting(state.paths.keys)
+      try store(
+        added, burst: state.paths.count + added.count > Self.pathLimit, requireReview: true)
+    }
+  }
+
   package func register(_ paths: Set<String>?) throws {
     try lock.withLock { try store(paths) }
   }
@@ -108,16 +121,19 @@ package final class DraftQueue: @unchecked Sendable {
     try DiskState.write(value, to: file)
   }
 
-  private func store(_ paths: Set<String>?, burst: Bool = false) throws {
+  private func store(
+    _ paths: Set<String>?, burst: Bool = false, requireReview: Bool = false
+  ) throws {
     defer { refreshDisplay() }
     var next = state
+    if requireReview { next.gap = true }
     if burst {
       next.burst = true
       next.gap = true
     }
     if let paths {
       for path in paths {
-        if next.paths.count >= 512 && next.paths[path] == nil {
+        if next.paths.count >= Self.pathLimit && next.paths[path] == nil {
           next.gap = true
           break
         }

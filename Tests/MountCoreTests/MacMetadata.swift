@@ -109,3 +109,35 @@ enum AttributeFixture {
     try MacMetadata.verifiedSignature(from: values[0], to: values[3])
   }
 }
+
+@Test func convertedHiddenRecordsAllowOnlyTheSingleInvisibleBitAndQuarantine() throws {
+  let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try Data().write(to: file, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let empty = try MacMetadata.signature(file)
+  #expect(try MacMetadata.convertedSidecar(file, hidden: false) == empty)
+  #expect(throws: Failure.self) { try MacMetadata.convertedSidecar(file, hidden: true) }
+  func set(_ name: String, _ value: Data) throws {
+    let rc = value.withUnsafeBytes {
+      setxattr(file.path, name, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+    }
+    try #require(rc == 0)
+  }
+  var record = Data(repeating: 0, count: 32)
+  record[8] = 0x40
+  try set("com.apple.FinderInfo", record)
+  let hidden = try MacMetadata.convertedSidecar(file, hidden: true)
+  #expect(try MacMetadata.signature(file) == hidden)
+  #expect(throws: Failure.self) { try MacMetadata.convertedSidecar(file, hidden: false) }
+  try set("com.apple.quarantine", Data("0081;657090ab;Fixture;".utf8))
+  let sealed = try MacMetadata.convertedSidecar(file, hidden: true)
+  #expect(sealed != hidden)
+  #expect(try MacMetadata.signature(file) == sealed)
+  record[9] = 2
+  try set("com.apple.FinderInfo", record)
+  #expect(throws: Failure.self) { try MacMetadata.convertedSidecar(file, hidden: true) }
+  record[9] = 0
+  try set("com.apple.FinderInfo", record)
+  try set("org.mountly.unexpected", Data([1]))
+  #expect(throws: Failure.self) { try MacMetadata.convertedSidecar(file, hidden: true) }
+}

@@ -29,11 +29,14 @@ package struct MacMetadata: OptionSet, Sendable {
   private enum Attributes {
     case path(URL)
     case descriptor(Int32)
+    // The AppleDouble record itself has no logical xattr stream on exFAT.
+    case sidecar
 
     func list(_ buffer: UnsafeMutablePointer<CChar>?, _ size: Int) -> Int {
       switch self {
       case .path(let file): listxattr(file.path, buffer, size, XATTR_NOFOLLOW)
       case .descriptor(let fd): flistxattr(fd, buffer, size, 0)
+      case .sidecar: 0
       }
     }
 
@@ -44,6 +47,7 @@ package struct MacMetadata: OptionSet, Sendable {
       switch self {
       case .path(let file): getxattr(file.path, name, buffer, size, offset, XATTR_NOFOLLOW)
       case .descriptor(let fd): fgetxattr(fd, name, buffer, size, offset, 0)
+      case .sidecar: -1
       }
     }
   }
@@ -104,15 +108,17 @@ package struct MacMetadata: OptionSet, Sendable {
     try verifyCopy(from: .descriptor(source), to: .descriptor(copy), expected: expected)
   }
 
-  static func verifiedSignature(from source: URL, to copy: URL) throws -> Data {
-    try verifyCopy(from: .path(source), to: .path(copy))
+  static func verifiedSignature(from source: URL, to copy: URL, markingHidden: Bool = false)
+    throws -> Data
+  {
+    try verifyCopy(from: .path(source), to: .path(copy), markingHidden: markingHidden)
   }
 
   @discardableResult
   private static func verifyCopy(
-    from source: Attributes, to copy: Attributes, expected: Data? = nil
+    from source: Attributes, to copy: Attributes, expected: Data? = nil, markingHidden: Bool = false
   ) throws -> Data {
-    let original = try measure(source)
+    let original = try measure(source, markingHidden: markingHidden)
     guard expected == nil || original.full == expected else { throw error }
     let saved = try measure(copy, quarantine: original.hasQuarantine ? .include : .allowAddition)
     guard original.full == saved.comparison else { throw error }
@@ -127,17 +133,27 @@ package struct MacMetadata: OptionSet, Sendable {
     try measure(.descriptor(descriptor)).full
   }
 
+  static func convertedSidecar(_ file: URL, hidden: Bool) throws -> Data {
+    try verifyCopy(from: .sidecar, to: .path(file), markingHidden: hidden)
+  }
+
   private enum Quarantine { case include, skip, allowAddition }
 
   /// Fork the digest only at an added quarantine attribute. Both checks
   /// then use the very same bytes, even for a multi-GiB resource fork.
-  private static func measure(_ file: Attributes, quarantine: Quarantine = .include)
-    throws -> (full: Data, comparison: Data, hasQuarantine: Bool)
-  {
-    func list() throws -> [String] {
-      try names(file).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+  private static func measure(
+    _ file: Attributes, quarantine: Quarantine = .include, markingHidden: Bool = false
+  ) throws -> (full: Data, comparison: Data, hasQuarantine: Bool) {
+    // chflags(UF_HIDDEN) on HFSX also writes kIsInvisible in FinderInfo.
+    // Project just that bit on the exFAT source, never on the destination.
+    // The ordinary, unmodified proof protects every byte after remount.
+    let finder = "com.apple.FinderInfo"
+    func sorted(_ names: [String]) -> [String] {
+      names.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     }
-    let keys = try list()
+    let actual = try sorted(names(file))
+    let create = markingHidden && !actual.contains(finder)
+    let keys = create ? sorted(actual + [finder]) : actual
     var hash = SHA256()
     var full: SHA256?
     for name in keys {
@@ -150,12 +166,20 @@ package struct MacMetadata: OptionSet, Sendable {
         full?.update(bufferPointer: bytes)
       }
       try Task.checkCancellation()
-      let length = file.read(name)
+      let adding = create && name == finder
+      let length = adding ? 32 : file.read(name)
+      if markingHidden && name == finder && length != 32 { throw error }
       let fork = name == "com.apple.ResourceFork"
       guard length >= 0, length <= (fork ? Int(UInt32.max) : 16 << 20) else { throw error }
       Data(name.utf8).withUnsafeBytes(update)
       withUnsafeBytes(of: UInt8(0), update)
       withUnsafeBytes(of: UInt64(length).bigEndian, update)
+      if adding {
+        var bytes = Data(repeating: 0, count: 32)
+        bytes[8] = 0x40
+        bytes.withUnsafeBytes(update)
+        continue
+      }
       if length > 0 {
         let buffer = UnsafeMutableRawBufferPointer.allocate(
           byteCount: fork ? min(1 << 20, length) : length, alignment: 64)
@@ -166,6 +190,7 @@ package struct MacMetadata: OptionSet, Sendable {
           let count = min(length - offset, buffer.count)
           let n = file.read(name, buffer.baseAddress, count, UInt32(offset))
           guard n == count else { throw error }
+          if markingHidden && name == finder { buffer[8] |= 0x40 }
           update(UnsafeRawBufferPointer(rebasing: buffer[..<n]))
           offset += n
         }
@@ -173,7 +198,8 @@ package struct MacMetadata: OptionSet, Sendable {
       guard file.read(name) == length else { throw error }
     }
     if !keys.isEmpty {
-      guard try list().map({ Data($0.utf8) }) == keys.map({ Data($0.utf8) }) else { throw error }
+      guard try sorted(names(file)).map({ Data($0.utf8) }) == actual.map({ Data($0.utf8) })
+      else { throw error }
     }
     let compared = Data(hash.finalize())
     let saved = full.map { Data($0.finalize()) } ?? compared

@@ -66,17 +66,26 @@ struct ExpansionTree {
     return bytes
   }
 
+  // exFAT reports synthetic execute bits, even on ordinary text files.
+  // Keep access private and do not turn a document into an executable.
+  private static func convertedMode(_ item: stat) -> mode_t {
+    item.st_mode & (item.st_mode & S_IFMT == S_IFDIR ? 0o700 : 0o600)
+  }
+
   /// Traverse iteratively even when a user has created a deep hierarchy.
   /// Hash each path, kind, timestamps, byte stream and native attribute proof
   /// with explicit boundaries. A missed delete is just as fatal as a short copy.
   static func digest(_ url: URL, owner: Bridge, copy: Self? = nil) throws -> Data {
     let source = try Self(url, owner: owner)
+    let converting = !source.hfs && copy?.hfs == true
+    let native = source.hfs || converting
     var hash = SHA256()
     func integer(_ value: Int64) {
       withUnsafeBytes(of: value.bigEndian) { hash.update(bufferPointer: $0) }
     }
     func permissions(_ file: URL, _ s: stat) throws {
-      integer(Int64(s.st_mode))
+      let mode = converting ? s.st_mode & S_IFMT | convertedMode(s) : s.st_mode
+      integer(Int64(mode))
       integer(Int64(s.st_uid))
       integer(Int64(s.st_gid))
       integer(Int64(s.st_flags))
@@ -88,15 +97,28 @@ struct ExpansionTree {
     // permitted for native copies. Bind its exact bytes to the digest.
     // After remount no additions, changes or omissions are allowed.
     func attributes(_ original: URL, at dest: URL?) throws -> Data {
-      guard source.hfs, let copy, let dest else { return try MacMetadata.signature(original) }
+      let sidecar =
+        !source.hfs && original != source.root && original.lastPathComponent.hasPrefix("._")
+      if sidecar {
+        // The legacy backing record is also a file. Retain it byte for
+        // byte, even when the new item now has native HFSX attributes.
+        if converting, let copy, let dest {
+          _ = try copy.item(dest)
+          let hidden = try source.item(original).st_flags & UInt32(UF_HIDDEN) != 0
+          return try MacMetadata.convertedSidecar(dest, hidden: hidden)
+        }
+        return Data(SHA256.hash(data: Data()))
+      }
+      guard native, let copy, let dest else { return try MacMetadata.signature(original) }
       _ = try copy.item(dest)
-      return try MacMetadata.verifiedSignature(from: original, to: dest)
+      let hidden = try converting && source.item(original).st_flags & UInt32(UF_HIDDEN) != 0
+      return try MacMetadata.verifiedSignature(from: original, to: dest, markingHidden: hidden)
     }
-    if source.hfs {
+    if native {
       try permissions(url, source.item(url))
       hash.update(data: try attributes(url, at: copy?.root))
     }
-    var queue = [(url, source.hfs ? copy?.root : nil)]
+    var queue = [(url, native ? copy?.root : nil)]
     while let (folder, other) = queue.popLast() {
       for name in try source.contents(folder) {
         try Task.checkCancellation()
@@ -108,18 +130,15 @@ struct ExpansionTree {
         // The sidecar is hashed as raw bytes, and the logical xattrs are
         // verified independently on the item they describe.
         let destination = other?.appendingPathComponent(name)
-        let proof =
-          !source.hfs && name.hasPrefix("._")
-          ? Data(SHA256.hash(data: Data()))
-          : try attributes(file, at: destination)
+        let proof = try attributes(file, at: destination)
         integer(Int64(path.count))
         hash.update(data: Data(path))
         integer(directory ? -1 : s.st_size)
         for t in [s.st_birthtimespec, s.st_mtimespec] {
           integer(Int64(t.tv_sec))
-          integer(Int64(t.tv_nsec))
+          integer(converting ? 0 : Int64(t.tv_nsec))
         }
-        if source.hfs {
+        if native {
           try permissions(file, s)
         } else {
           integer(Int64(s.st_flags & UInt32(UF_HIDDEN)))
@@ -189,14 +208,17 @@ struct ExpansionTree {
     var d = try item(dest)
     if hfs {
       guard s.st_mode & S_IFMT == d.st_mode & S_IFMT else { throw Self.changed }
+      let converting = !source.hfs
+      let mode = converting ? Self.convertedMode(s) : s.st_mode & 0o1777
+      let sidecar = converting && file != source.root && file.lastPathComponent.hasPrefix("._")
       var flags: copyfile_flags_t = 0
-      if try !MacMetadata.inspect(file).isEmpty || !MacMetadata.inspect(dest).isEmpty {
+      if !sidecar, try !MacMetadata.inspect(file).isEmpty || !MacMetadata.inspect(dest).isEmpty {
         flags |= copyfile_flags_t(COPYFILE_XATTR)
       }
       if try Self.accessList(of: file) != Self.accessList(of: dest) {
         flags |= copyfile_flags_t(COPYFILE_ACL)
       }
-      if flags != 0 || s.st_mode != d.st_mode {
+      if flags != 0 || mode != d.st_mode & 0o7777 {
         let input = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard input >= 0 else { throw Self.changed }
         defer { close(input) }
@@ -207,7 +229,7 @@ struct ExpansionTree {
         guard fstat(input, &pinned) == 0, pinned.st_dev == source.device, pinned.st_ino == s.st_ino,
           fstat(output, &pinned) == 0, pinned.st_dev == device, pinned.st_ino == d.st_ino,
           flags == 0 || fcopyfile(input, output, nil, flags) == 0,
-          s.st_mode == d.st_mode || fchmod(output, s.st_mode & 0o1777) == 0
+          mode == d.st_mode & 0o7777 || fchmod(output, mode) == 0
         else { throw Self.changed }
         d = try item(dest)
       }
@@ -217,6 +239,7 @@ struct ExpansionTree {
       guard chflags(dest.path, (d.st_flags & ~hidden) | (s.st_flags & hidden)) == 0
       else { throw Self.changed }
     }
+    if dest == root && !source.hfs { return }  // HFSX regenerates the root dates at attach.
     if d.st_birthtimespec.tv_sec == s.st_birthtimespec.tv_sec,
       d.st_birthtimespec.tv_nsec == s.st_birthtimespec.tv_nsec,
       d.st_mtimespec.tv_sec == s.st_mtimespec.tv_sec,
@@ -228,16 +251,27 @@ struct ExpansionTree {
     attr.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
     attr.commonattr = attrgroup_t(ATTR_CMN_CRTIME | ATTR_CMN_MODTIME)
     var dates = [s.st_birthtimespec, s.st_mtimespec]
+    if hfs && !source.hfs {
+      for i in dates.indices { dates[i].tv_nsec = 0 }
+    }
     let ok = dates.withUnsafeMutableBytes { bytes in
       setattrlist(dest.path, &attr, bytes.baseAddress, bytes.count, UInt32(FSOPT_NOFOLLOW))
     }
     guard ok == 0 else { throw Self.changed }
   }
 
-  static func mirror(_ from: URL, owner: Bridge, to root: URL, targetOwner: Bridge) throws -> Data {
+  static func mirror(
+    _ from: URL, owner: Bridge, to root: URL, targetOwner: Bridge,
+    upgrade: EditSession.ConversionReview? = nil
+  ) throws -> Data {
     let source = try Self(from, owner: owner)
     let target = try Self(root, owner: targetOwner)
-    guard source.device != target.device, source.hfs == target.hfs else { throw changed }
+    var review = upgrade
+    guard let destination = targetOwner.edits, source.device != target.device,
+      review != nil
+        ? !source.hfs && target.hfs && targetOwner.image?.exFATDates == true
+        : source.hfs == target.hfs
+    else { throw changed }
     var work = [(from, root, false)]
     while let (folder, dest, finish) = work.popLast() {
       try Task.checkCancellation()
@@ -265,7 +299,7 @@ struct ExpansionTree {
           existing.insert(bytes)
         }
       }
-      if folder != from || source.hfs { work.append((folder, dest, true)) }
+      if folder != from || target.hfs { work.append((folder, dest, true)) }
       for name in names {
         try Task.checkCancellation()
         let src = folder.appendingPathComponent(name)
@@ -283,18 +317,24 @@ struct ExpansionTree {
         // Preserve unchanged extents from the new base, including very large
         // originals. Equality of size/date alone cannot prove unchanged bytes.
         var equal = false
+        var digest: Data?
         if exists {
           if try target.item(dst).st_size == s.st_size {
-            equal = try fileDigest(src) == fileDigest(dst)
+            digest = try fileDigest(src)
+            equal = try digest == fileDigest(dst)
           }
           if !equal { try target.discard(dst) }
         }
+        try review?.observe(
+          src, at: from, item: s, digest: digest, matchesBase: equal,
+          hasSidecar: visible.contains(Data(("._" + name).utf8)))
         if !equal { try source.copyBytes(from: src, to: dst, on: target, size: s.st_size) }
         try target.restore(from: src, on: source, at: dst)
       }
     }
     let expected = try digest(from, owner: owner, copy: target)
     try Mount.checkOwner(targetOwner, at: root)
+    if let review { try destination.drafts.registerForReview(review.paths) }
     return expected
   }
 }

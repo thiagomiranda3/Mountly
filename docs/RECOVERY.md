@@ -2,6 +2,15 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Discos de edição em exFAT
+
+Se uma pasta grande parecer incompleta, interrompa a movimentação, preserve a origem e feche outros aplicativos que estejam lendo essa pasta. Reabra a pasta e confira arquivos conhecidos pelo nome. Uma contagem de itens ou um nome que sumiu da tela não bastam para concluir que a cópia terminou ou que o arquivo foi apagado.
+
+- **Antes de converter**, mantenha os originais e exporte as edições importantes. Faça a comparação completa em **Uso offline**. A [conversão](../README.md#converter-um-disco-de-edição-antigo) usa duas cópias privadas e mantém o disco anterior. A troca exige uma ejeção confirmada pelo Mountly, originais offline com integridade verificável e nenhuma pendência de envio. Se o disco for anterior a essas verificações, exporte as edições e use uma conexão nova para trabalhar no HFSX. Preserve a pasta antiga inteira.
+- **Se a operação parar**, mantenha as pastas de dados e as imagens de trabalho. Se o macOS não confirmar a ejeção ou a gravação final, preserve as duas versões até identificar e exportar o trabalho mais recente. O Mountly nunca deve reaproveitar um arquivo `writes.shadow` junto com outro `base.plist`.
+- **Depois da troca**, a pasta de dados ativa continua em `~/Library/Application Support/Mountly/Disks/<id>`. O item **Mostrar discos anteriores** abre `Disks/Expansion/<id>`. A versão que estava em uso fica em `<operação>/Previous/<id>` após uma troca concluída. Uma operação interrompida também pode deixar uma pasta `Previous` com uma cópia de trabalho. Confira o conteúdo e preserve o conjunto de cada pasta.
+- Use **Comparar conteúdo** antes de marcar a fila como vista. A lista rápida pode conter até 512 avisos de caminhos. A comparação completa inclui mudanças que preservam tamanho e data. Confira também os documentos de origem e os arquivos auxiliares do Mac. A conversão preserva os arquivos AppleDouble e confere os atributos nativos depois de remontar.
+
 ## Leitura interrompida pelo Finder
 
 Clique no aviso laranja da conexão. Ele abre **Transferências** com a última falha desse volume no início da lista. Se aparecer **Leitura de atributos interrompida**, o arquivo local pode ter o conteúdo esperado e mesmo assim estar sem etiquetas, atributos personalizados ou recursos usados pelo aplicativo.
