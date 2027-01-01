@@ -924,6 +924,12 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         resolveWarning(id) { $0.confirmed(path: event.path, started: request.started) }
       }
       refreshPending(id)
+    case .openingBlocked:
+      // Quick Look can request a write lock without ever writing. An
+      // actual PUT or a stale version still gets the full warning path.
+      let line = L("Edição bloqueada durante a leitura · ") + name
+      if history.first?.text.utf8.elementsEqual(line.utf8) != true { remember(line) }
+      return
     case .refused(let error):
       uploads[id]?[event.id] = nil
       saveWarning(id, path: event.path, error: error, refused: true)

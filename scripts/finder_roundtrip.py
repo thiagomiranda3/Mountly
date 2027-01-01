@@ -1521,7 +1521,7 @@ def run(base, root, store, env):
             expected.update({key: b"from peer" for key in (
                 "occupied", "before-lock", "during-lock", "after-close", "existing", "second-flush",
                 "unlocked-MOVE", "unlocked-DELETE", "moved-from", "moved-to", "changed-since-read",
-                "without-lock")})
+                "without-lock", "peer-after-preview")})
         else:
             expected = {LEAF: b"Finder fixture"}
             if mode == "visibility" and kind == "S3":

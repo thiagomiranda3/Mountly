@@ -74,6 +74,7 @@
           return
         }
         switch event.stage {
+        case .openingBlocked: print("PREVIEW incomplete opening refused", p.kind.rawValue)
         case .deletionBlocked: failures.withLock { $0.append(event.path + " blocked") }
         case .refused(let error), .failed(let error), .retentionReview(let error),
           .retentionFailed(let error),
@@ -91,6 +92,27 @@
             },
             upload: { path, size in
               audit.upload(path, size: size)
+            })
+        }
+      }
+      let options = ProcessInfo.processInfo.environment
+      if audit == nil, options["MOUNTLY_FINDER_ROUNDTRIP"] == "gestures",
+        options["MOUNTLY_GESTURE_TRACE"] == "1", let trace = options["MOUNTLY_GESTURE_SOURCE"],
+        !trace.isEmpty
+      {
+        bridge.testObserver.withLock {
+          $0 = Bridge.TestObserver(
+            read: { size, range, _ in print("GESTURE", p.kind.rawValue, "read", size, range) },
+            response: { path, method, status, _, _ in
+              guard path == trace || path == "._" + trace else { return }
+              let resource = path == trace ? "item" : "attributes"
+              let form =
+                path.utf8.elementsEqual(path.precomposedStringWithCanonicalMapping.utf8)
+                ? "NFC" : "other"
+              print("GESTURE", p.kind.rawValue, resource, form, method, status)
+            },
+            upload: { path, size in
+              if path == trace { print("GESTURE", p.kind.rawValue, "upload", size ?? -1) }
             })
         }
       }
@@ -337,7 +359,11 @@
       }
     case "race":
       for kind in fixtureProviders {
-        do { try await lab.exerciseContention(kind) } catch {
+        do {
+          try await lab.exerciseContention(kind)
+        } catch is ExpectationFailedError {
+          continue
+        } catch {
           Issue.record(error, "Concurrency on \(kind.rawValue)")
         }
       }

@@ -7,6 +7,7 @@ package struct UploadEvent: Sendable {
     case receiving
     case progress(UploadSample)
     case confirmed
+    case openingBlocked
     case refused(String)
     case failed(String)
     case moving

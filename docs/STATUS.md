@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 316
+
+**[M310 e M311 · Da prévia à edição](BUILD.md#atalhos-em-uma-janela-do-finder).** Na janela do Finder, a Visualização Rápida no SFTP provocou duas tentativas de abrir para escrita durante leituras incompletas. Ambas receberam 412 sem token. A cópia do Mac para o S3, do S3 para o SFTP e do SFTP de volta ao Mac terminou com os mesmos 2.097.167 bytes nas quatro pontas. A conferência após a ejeção também passou. O menu registra o bloqueio no histórico e mantém qualquer aviso de envio interrompido com sua cópia recuperável. O ensaio do menu passou em português e inglês.
+
+Antes, uma abertura recusada podia bloquear uma edição legítima por dez minutos. Agora o histórico limitado guarda a identidade observada. Uma nova abertura exige a mesma sessão, o mesmo caminho no servidor, a mesma versão e uma comparação independente dos bytes lidos. Até confirmar a gravação, o volume protege o arquivo contra exclusão e renomeação automáticas e recusa envios finais sem token. Nos seis protocolos, o laboratório de concorrência conseguiu salvar duas vezes após completar a leitura. Quando outro cliente mudou o conteúdo com o mesmo tamanho entre a prévia e a releitura, o aviso de conflito apareceu e o arquivo externo permaneceu intacto. As rodadas passaram com e sem proteção de exclusões e com o Thread Sanitizer no modo protegido.
+
 ### Compilação 315
 
 **[M308 e M309 · Datas no volume e na cópia local](BUILD.md#datas-no-finder-e-na-cópia-local).** Ao arrastar um arquivo do Mac para S3, de S3 para SFTP e de SFTP para o Mac, os 2.097.167 bytes voltaram intactos. A criação no volume e na pasta local ficou em 31 de dezembro de 1969 no fuso de São Paulo. Faltava o campo de criação na resposta ao cliente do macOS. Com a data de modificação como referência, a prévia do SFTP e o arquivo colado no Mac mostraram o mesmo horário. A criação histórica do original continua desconhecida.

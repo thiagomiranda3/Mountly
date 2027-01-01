@@ -274,3 +274,65 @@ import Testing
   #expect(try await table.mutation("Image-5", nil, now: third + .seconds(600)) == nil)
   #expect(try await table.mutation("Image-40005", nil, now: third + .seconds(600)) == nil)
 }
+
+@Test func finderPreviewKeepsCleanupBlockedUntilAVerifiedWrite() async throws {
+  let locks = FinderLocks()
+  let path = "Folder/Café"
+  let other = path.decomposedStringWithCanonicalMapping
+  let item = Entry(name: "Café", size: 13, etag: "\"version\"")
+  func file(_ name: String, _ entry: Entry, _ session: UInt64, _ digest: Data?) -> FinderLocks.File
+  {
+    FinderLocks.File(path: name, entry: entry, digest: digest, session: session, initial: false)
+  }
+  var preview = file(path, item, 42, nil)
+  preview.origin = .preview
+  let first = try await locks.acquire(other, nil, native: true)
+  await locks.refuseOpen(other, token: first.token, protect: true, preview: preview)
+  await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+  await #expect(throws: Failure.self) { try await locks.beginMove(other, to: "New", header: nil) }
+  await #expect(throws: Failure.self) {
+    try await locks.begin(path, nil, native: true, request: UUID(), allowFinalFlush: true)
+  }
+  await #expect(throws: Failure.self) { try await locks.acquire(path, nil, native: false) }
+
+  let retry = try await locks.acquire(path, nil, native: true)
+  #expect(retry.expected?.origin == .preview)
+  await #expect(throws: Failure.self) { try await locks.acquire(path, retry.token, native: true) }
+  await #expect(throws: Failure.self) {
+    try await locks.begin(path, retry.token, native: true, request: UUID())
+  }
+  let digest = Data(repeating: 4, count: 32)
+  var changed = item
+  changed.etag = "\"new\""
+  for invalid in [
+    preview, file(path, item, 42, nil), file(path, item, 41, digest),
+    file(other, item, 42, digest), file(path, changed, 42, digest),
+    file(path, item, 42, digest.prefix(31)),
+  ] {
+    await #expect(throws: Failure.self) {
+      try await locks.pin(path, token: retry.token, original: invalid)
+    }
+  }
+  await locks.refuseOpen(path, token: retry.token, protect: true)
+  let next = try await locks.acquire(other, nil, native: true)
+  #expect(next.expected?.origin == .preview)
+  let original = file(path, item, 42, digest)
+  try await locks.pin(other, token: next.token, original: original)
+  await #expect(throws: Failure.self) { try await locks.mutation(path, next.token) }
+  let update = try #require(try await locks.begin(path, next.token, native: true, request: UUID()))
+  try await locks.confirm(path, update: update, result: file(path, changed, 42, digest))
+  try await locks.release(other, next.token)
+  #expect(try await locks.mutation(path, nil)?.entry == changed)
+}
+
+@Test func finderPreviewCannotSupersedeAnotherFailedRequest() async throws {
+  let locks = FinderLocks()
+  let path = "Original"
+  let first = try await locks.acquire(path, nil, native: true)
+  let preview = FinderLocks.File(
+    path: path, entry: Entry(name: path), digest: nil, session: 5, initial: false, origin: .preview)
+  await locks.refuseCleanup(path)
+  await locks.refuseOpen(path, token: first.token, protect: true, preview: preview)
+  await #expect(throws: Failure.self) { try await locks.acquire(path, nil, native: true) }
+  await #expect(throws: Failure.self) { try await locks.mutation(path, nil) }
+}

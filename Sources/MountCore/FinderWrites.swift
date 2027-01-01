@@ -70,7 +70,7 @@ struct FinderWrites: Sendable {
     // A native write to an existing file need not start with a PUT.
     if webDAVFS && h["if"] == nil {
       do {
-        if let expected {
+        if let expected, expected.origin != .preview {
           try await expected.verify(on: storage)
           if expected.extractedAt != nil, versions?.archiveRead(path, file: expected) != nil {
             try await locks.restrictToMetadata(path, token: token)
@@ -79,16 +79,20 @@ struct FinderWrites: Sendable {
           }
         } else {
           let original = try await FinderLocks.File.open(
-            path, on: storage, session: readSession, versions: versions)
+            path, on: storage, session: readSession, versions: versions, afterPreview: expected)
           try await locks.pin(path, token: token, original: original)
         }
       } catch {
-        try? await locks.release(path, token, failed: true)
-        if expected == nil && (error as? Failure)?.status == 412 {
-          await locks.refuseCleanup(path)
-        }
+        let preview = error as? FinderLocks.File.Preview
+        let error: any Error = preview?.cause ?? error
+        let failure = error as? Failure
+        await locks.refuseOpen(
+          path, token: token, protect: failure?.status == 412, preview: preview?.file)
+        let incomplete = failure?.incompleteFinderRead == true
         events(
-          UploadEvent(id: UUID(), path: path, stage: .refused(error.localizedDescription)))
+          UploadEvent(
+            id: UUID(), path: path,
+            stage: incomplete ? .openingBlocked : .refused(error.localizedDescription)))
         throw error
       }
     }

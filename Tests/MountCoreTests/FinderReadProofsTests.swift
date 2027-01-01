@@ -338,6 +338,46 @@ private let digest = Data(SHA256.hash(data: bytes))
   #expect(throws: Failure.self) { try owner.reviewed(name, entry: server, session: 5) }
 }
 
+@Test func finderPreviewRequiresTheSameIdentityAndNeverAuthorizesAnEdit() throws {
+  let owner = FinderVersions(editing: true)
+  let name = "São.bin"
+  let spelling = name.decomposedStringWithCanonicalMapping
+  let server = Entry(name: name, size: 5, etag: "\"revision\"")
+  func rejected(_ item: Entry?, session: UInt64 = 9, reading: Bool) throws {
+    do {
+      _ = try owner.reviewed(name, entry: item, session: session)
+      Issue.record("Unexpected write permission after an incomplete preview")
+    } catch let failure as Failure {
+      #expect(failure.status == 412)
+      #expect(failure.incompleteFinderRead == reading)
+    }
+  }
+  var preview = try #require(owner.beginRead(spelling, server, range: 0..<5, session: 9))
+  preview.received(bytes.prefix(3))
+  try rejected(server, reading: true)
+  owner.endRead(preview, success: false)
+  try rejected(server, reading: true)
+  try rejected(nil, reading: false)
+  try rejected(server, session: 10, reading: false)
+  for peer in [
+    Entry(name: spelling, size: 5, etag: server.etag),
+    Entry(name: name, size: 6, etag: server.etag),
+    Entry(name: name, size: 5, etag: "\"peer\""),
+    Entry(name: name, size: 5, modified: .now, etag: server.etag),
+  ] {
+    try rejected(peer, reading: false)
+  }
+  var whole = try #require(owner.beginRead(name, server, range: 0..<5, session: 9))
+  whole.received(bytes)
+  owner.endRead(whole, success: true)
+  #expect(try owner.reviewed(name, entry: server, session: 9)?.digest == digest)
+  // A peer may preserve every attribute while changing the body.
+  var other = try #require(owner.beginRead(name, server, range: 0..<5, session: 9))
+  other.received(Data("other".utf8))
+  owner.endRead(other, success: true)
+  try rejected(server, reading: false)
+}
+
 @Test func finderReadsPermitALongEditWithoutExtendingTrashApproval() throws {
   var table = FinderReadProofs()
   let now = ContinuousClock.now

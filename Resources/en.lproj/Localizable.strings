@@ -2056,3 +2056,4 @@
 "Mais avisos de leitura" = "More read warnings";
 "Há avisos anteriores fora desta lista. Confira também as cópias anteriores deste disco." = "Some earlier warnings are no longer listed. Check your earlier copies from this volume as well.";
 "O SFTP não confirmou o envio. O arquivo no servidor pode estar vazio ou incompleto." = "The SFTP server did not confirm the upload. The remote file may be empty or incomplete.";
+"Edição bloqueada durante a leitura · " = "Editing blocked during read · ";

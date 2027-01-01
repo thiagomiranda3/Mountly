@@ -396,10 +396,20 @@ struct FinderReadProofs {
       return nil
     }
     guard let entry, !entry.directory, read.session == session, read.identity == Identity(entry),
-      read.version == SHA256.hash(data: Data(entry.etag.utf8)), case .complete = read.state,
-      read.checking.isEmpty, let digest = read.digest
+      read.version == SHA256.hash(data: Data(entry.etag.utf8))
     else { throw FinderVersions.documentChanged }
-    return delivery(of: read, digest: digest)
+    switch read.state {
+    case .complete where read.checking.isEmpty:
+      guard let digest = read.digest else { throw FinderVersions.documentChanged }
+      return delivery(of: read, digest: digest)
+    case .conflict:
+      throw FinderVersions.documentChanged
+    case .pending, .interrupted, .prefix, .incomplete, .complete:
+      // Opening a Quick Look preview can take a write lock after
+      // abandoning a GET. This remains a failed precondition, even if
+      // the remote identity has not changed. Only LOCK uses the hint.
+      throw Failure(incompleteFinderRead: FinderVersions.documentChanged.message)
+    }
   }
 
   /// Never let a later save adopt a peer's intervening bytes. A confirmed

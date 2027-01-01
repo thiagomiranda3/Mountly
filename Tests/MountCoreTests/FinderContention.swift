@@ -108,8 +108,21 @@
       let account = Account(p, secret: "test-only")
       let logs = root.appending(path: "Failed")
       let storage = try Storage(account)
-      let client = try await NetworkVolume(storage, logs: logs)
+      let events = Mutex([(String, String)]())
+      let client = try await NetworkVolume(storage, logs: logs) { event in
+        let action: String
+        switch event.stage {
+        case .openingBlocked: action = "open"
+        case .refused: action = "refused"
+        case .failed: action = "failed"
+        default: return
+        }
+        events.withLock { $0.append((event.path, action)) }
+      }
       defer { client.stop() }
+      func actions(_ path: String) -> [String] {
+        events.withLock { $0.filter { $0.0 == path }.map { $0.1 } }
+      }
       try await client.checkReadSequence("ready", bytes: Data("ready".utf8))
       let server = Remote(account)
       let native = ["User-Agent": "WebDAVFS/3.0.0"]
@@ -230,6 +243,7 @@
       }
       print("AFTER READ", kind.rawValue, lateOpen.status)
       try #require(lateOpen.status == 412)
+      #expect(actions(reviewed) == ["refused"])
       let afterRefusal = try await client.call("DELETE", reviewed, native)
       try #require(afterRefusal.status == 412)
       let unbound = "without-lock"
@@ -242,6 +256,7 @@
       let personal = Data("unlocked save".utf8)
       let unsafe = try await client.call("PUT", unbound, native, data: personal)
       try #require(unsafe.status == 412)
+      #expect(actions(unbound) == ["failed"])
       let cleanup = try await client.call("DELETE", unbound, native)
       try #require(cleanup.status == 412)
       expected[unbound] = personal
@@ -250,6 +265,22 @@
       let stable = "reviewed-update"
       try server.call(p.url(stable), upload: initial)
       _ = try await storage.resolvedItem(stable, fresh: true)
+      // A preview can reopen for editing before completing its GET.
+      // Refuse the early lock with no upload warning or cleanup, then
+      // require a full read before allowing the two actual edits below.
+      var prefix = native
+      prefix["Range"] = "bytes=0-2"
+      let part = try await client.call("GET", stable, prefix)
+      try #require(part.status == 206 && part.data == original.prefix(3))
+      let early = try await client.call("LOCK", stable, native)
+      try #require(early.status == 412 && early["Lock-Token"] == nil)
+      #expect(actions(stable) == ["open"])
+      let cleanupAfterPreview = try await client.call("DELETE", stable, native)
+      try #require(cleanupAfterPreview.status == 412)
+      let repeated = try await client.call("LOCK", stable, native)
+      try #require(repeated.status == 412 && repeated["Lock-Token"] == nil)
+      #expect(actions(stable) == ["open", "open"])
+      try #require(try server.call(p.url(stable)) == original)
       let full = try await client.call("GET", stable, native)
       try #require(full.status == 200 && full.data == original)
       var range = native
@@ -269,7 +300,33 @@
       let two = try await flush(stable, reopened, Data("second edit".utf8))
       try #require(two == 204)
       try await unlock(stable, reopened)
-      print("PASS Finder two reviewed saves without a fresh GET", kind.rawValue)
+      #expect(actions(stable) == ["open", "open"])
+      print(
+        "PASS Finder partial preview blocked, stale open warned and two reviewed saves",
+        kind.rawValue)
+
+      // An equally long peer edit after a partial preview can have the
+      // same timestamp on FTP and SFTP. A later full GET must not erase
+      // the proof of the earlier bytes that reached this Mac.
+      let swapped = "peer-after-preview"
+      try server.call(p.url(swapped), upload: initial)
+      _ = try await storage.resolvedItem(swapped, fresh: true)
+      prefix["Range"] = "bytes=0-6"
+      let earlier = try await client.call("GET", swapped, prefix)
+      try #require(earlier.status == 206 && earlier.data == original.prefix(7))
+      let interrupted = try await client.call("LOCK", swapped, native)
+      try #require(interrupted.status == 412 && interrupted["Lock-Token"] == nil)
+      try replace(swapped)
+      _ = try await storage.resolvedItem(swapped, fresh: true)
+      let later = try await client.call("GET", swapped, native)
+      try #require(later.status == 200 && later.data == Data("from peer".utf8))
+      let rejected = try await client.call("LOCK", swapped, native)
+      try #require(rejected.status == 412 && rejected["Lock-Token"] == nil)
+      #expect(actions(swapped) == ["open", "refused"])
+      let undo = try await client.call("DELETE", swapped, native)
+      try #require(undo.status == 412)
+      try #require(try server.call(p.url(swapped)) == later.data)
+      print("PASS Finder preserved the peer edit after an incomplete preview", kind.rawValue)
 
       // If the server removed a document after a read, even an unbound
       // final flush must not silently recreate it at the same path.

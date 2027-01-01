@@ -15,7 +15,8 @@ actor FinderLocks {
     let digest: Data?
     let session: UInt64
     let initial: Bool
-    enum Origin { case opened, created, written }
+    // A preview is only a cleanup hold. It is never a write credential.
+    enum Origin { case opened, created, written, preview }
     var origin: Origin = .opened
     var document: FinderDocumentSave.Stage?
     // Only the lock inherited directly from the atomic staging file
@@ -49,16 +50,39 @@ actor FinderLocks {
         reservedAt: reservedAt, extractedAt: extractedAt)
     }
 
+    struct Preview: Error {
+      let file: File
+      let cause: Failure
+    }
+
     static func open(
-      _ path: String, on storage: Storage, session: UInt64, versions: FinderVersions?
+      _ path: String, on storage: Storage, session: UInt64, versions: FinderVersions?,
+      afterPreview prior: Self?
     ) async throws -> Self {
       let (remote, entry) = try await storage.resolvedFile(path, fresh: true, session: session)
-      if let review = try versions?.reviewed(path, entry: entry, session: session) {
+      if let prior {
+        guard prior.origin == .preview, prior.session == session, prior.entry == entry,
+          prior.path.utf8.elementsEqual(remote.utf8)
+        else { throw FinderVersions.documentChanged }
+      }
+      let review: FinderDelivery?
+      do {
+        review = try versions?.reviewed(path, entry: entry, session: session)
+      } catch let failure as Failure where failure.incompleteFinderRead && prior == nil {
+        let preview = Self(
+          path: remote, entry: entry, digest: nil, session: session, initial: false,
+          origin: .preview)
+        throw Preview(file: preview, cause: failure)
+      }
+      if let review {
         let file = Self(
           path: remote, entry: entry, digest: review.digest, session: session, initial: false)
         try await storage.requireFinderContent(file, matching: review)
         return file
       }
+      // A lost or evicted read proof cannot turn a preview into an
+      // ordinary open, even on a server with conditional publication.
+      guard prior == nil else { throw FinderVersions.documentChanged }
       let digest: Data?
       if storage.profile.kind == .s3 && entry.versioned {
         digest = nil
@@ -515,7 +539,9 @@ actor FinderLocks {
   {
     guard moving[path] == nil else { throw blocked }
     if var current = items[path], current.expires > now {
-      guard header?.contains(current.token) == true else { throw blocked }
+      guard current.file?.origin != .preview, header?.contains(current.token) == true else {
+        throw blocked
+      }
       current.expires = now + .seconds(600)
       items[path] = current
       return (current.token, nil)
@@ -527,6 +553,9 @@ actor FinderLocks {
     let token = "opaquelocktoken:" + UUID().uuidString
     let record = try previous(path, now: now)
     var file = record?.closed == true ? record?.file.reopened : record?.file
+    if file?.origin == .preview {
+      guard native, record?.failed == true else { throw changed }
+    }
     if native, let record, record.closed, record.file.initial, record.inspectedAfterClose,
       !record.failed, record.file.path.utf8.elementsEqual(path.utf8)
     {
@@ -559,11 +588,41 @@ actor FinderLocks {
   }
 
   func pin(_ path: String, token: String, original: File) throws {
-    guard moving[path] == nil, var lock = items[path], lock.token == token, lock.file == nil,
-      lock.expires > .now, lock.request == nil, original.path == path, !original.initial
+    guard moving[path] == nil, var lock = items[path], lock.token == token,
+      lock.expires > .now, lock.request == nil, original.path == path, !original.initial,
+      original.origin != .preview
     else { throw changed }
+    if let prior = lock.file {
+      guard prior.origin == .preview, lock.failed, original.origin == .opened,
+        prior.session == original.session,
+        prior.entry == original.entry, prior.path.utf8.elementsEqual(original.path.utf8),
+        original.digest?.count == 32
+      else { throw changed }
+    }
     lock.file = original
     items[path] = lock
+  }
+
+  /// Replace a refused LOCK and its reservation in one actor turn.
+  /// An incomplete read has a known remote identity. Keep it in the
+  /// bounded failed history so only a fully reviewed retry can proceed.
+  func refuseOpen(
+    _ path: String, token: String, protect: Bool, preview: File? = nil,
+    now: ContinuousClock.Instant = .now
+  ) {
+    if let lock = items[path], lock.token == token, moving[path] == nil {
+      if let preview, preview.origin == .preview, preview.path == path, preview.digest == nil,
+        !preview.entry.directory, !preview.initial, !preview.transient,
+        lock.expires > now, !lock.failed, lock.request == nil, lock.file == nil
+      {
+        items[path] = nil
+        remember(path, file: preview, closed: true, failed: true, now: now)
+        return
+      }
+      try? release(path, token, failed: true, now: now)
+      if lock.file != nil { return }
+    }
+    if protect { refuseCleanup(path, now: now) }
   }
 
   func release(
@@ -623,7 +682,7 @@ actor FinderLocks {
       guard !native else { throw changed }
       return nil
     }
-    guard lock.request == nil else { throw changed }
+    guard lock.request == nil, file.origin != .preview else { throw changed }
     lock.request = request
     items[path] = lock
     return Update(token: lock.token, file: file, request: request, metadataOnly: lock.metadataOnly)

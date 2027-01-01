@@ -60,6 +60,13 @@ package struct Failure: LocalizedError, Sendable {
     self.init(message, 412)
     requiresFinderReview = true
   }
+  // A native LOCK may be a preview. Only this early, non-mutating
+  // refusal can be reported without claiming an upload failed.
+  private(set) var incompleteFinderRead = false
+  init(incompleteFinderRead message: String) {
+    self.init(message, 412)
+    incompleteFinderRead = true
+  }
   // Some compatible services version regular objects but not folder
   // markers. Only a missing version before DELETE has this meaning.
   private(set) var missingMarkerVersion = false

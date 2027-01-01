@@ -36,7 +36,14 @@
     guard !model.busy, let point = model.mounts[id], let bridge = model.bridges[id],
       !bridge.isLocal, !bridge.storage.profile.readOnly
     else { throw Failure("No writable test volume") }
+    let blocked = UploadEvent(id: UUID(), path: name, stage: .openingBlocked)
+    let message = L("Edição bloqueada durante a leitura · ") + name
     do {
+      for _ in 0..<2 { model.changed(id, blocked) }
+      guard model.history.first?.text == message,
+        model.history.filter({ $0.text == message }).count == 1, model.issues[id] == nil,
+        model.saveWarnings[id] == nil, model.transfers[id] == nil
+      else { throw Failure("A preview lock looked like a failed save") }
       let result = try await RecoveryIO.perform(for: id) {
         do {
           try FileManager.default.copyItem(at: local, to: point.appending(component: name))
@@ -50,6 +57,11 @@
       }
       model.refreshPending(id)
       await model.waitForPending()
+      let prior = model.saveWarnings[id]?.items.first?.id
+      model.changed(id, blocked)
+      guard prior != nil, model.saveWarnings[id]?.items.first?.id == prior else {
+        throw Failure("A preview lock displaced the interrupted upload")
+      }
       let entries = try Journal.pending(id)
       print(
         "MENU SFTP upload", result, "pending", entries.count, "warnings",
