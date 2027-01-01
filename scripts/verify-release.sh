@@ -177,6 +177,7 @@ MOUNTLY_SNAPSHOT_MIB=32 swift test --skip-build --filter snapshotResources
 MOUNTLY_PARTIAL_MIB=32 swift test --skip-build --filter checkpointWriterResources
 echo "Paired copies with startup skew, tail delays, cancellation and range recovery"
 MOUNTLY_SHARED_READ_DELAY_MS=135 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
+MOUNTLY_PAIR_PACED=1 MOUNTLY_MINIO="$minio" "$python" scripts/fixtures.py
 LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 "$python" scripts/sftp_ranges.py --skip-build
 echo "Change SFTP host key after reviewing local edits, reopen offline, restore server"
 "$python" scripts/sftp_rotation.py --skip-build

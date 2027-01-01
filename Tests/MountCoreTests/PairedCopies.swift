@@ -1,7 +1,52 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
+
+// Measure silence only while a destination is intentionally stalled.
+// The shared preflight can take longer than ten seconds. A slow network
+// with forward progress is also independent of the paused reader.
+private struct PairWatch {
+  private(set) var bytes: Int64 = 0
+  private(set) var deadline: ContinuousClock.Instant?
+  private var finished = false
+
+  mutating func pause(now: ContinuousClock.Instant = .now) {
+    if !finished { deadline = now + .seconds(10) }
+  }
+
+  mutating func advance(_ count: Int64, now: ContinuousClock.Instant = .now) {
+    guard count > bytes else { return }
+    bytes = count
+    if deadline != nil { deadline = now + .seconds(10) }
+  }
+
+  mutating func finish() {
+    finished = true
+    deadline = nil
+  }
+}
+
+@Test func pairedDeadlineMeasuresOnlyForwardProgress() {
+  let start = ContinuousClock.now
+  var check = PairWatch()
+  check.advance(0, now: start)
+  #expect(check.deadline == nil)
+  check.pause(now: start + .seconds(20))
+  #expect(check.deadline == start + .seconds(30))
+  for second in 21...42 {
+    check.advance(Int64(second), now: start + .seconds(second))
+    #expect(check.deadline == start + .seconds(second + 10))
+  }
+  check.advance(42, now: start + .seconds(48))
+  check.advance(12, now: start + .seconds(51))
+  #expect(check.deadline == start + .seconds(52))
+  check.finish()
+  check.advance(43, now: start + .seconds(55))
+  check.pause(now: start + .seconds(56))
+  #expect(check.deadline == nil)
+}
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_TEST_PORTS"] != nil))
 func twoExplicitDestinations() async throws {
@@ -105,27 +150,47 @@ func twoExplicitDestinations() async throws {
     // Release the slow destination only once its peer has published.
     // A timer is only a deadlock guard, never a timing assertion.
     let (ready, peer) = AsyncStream<Void>.makeStream()
-    let timeout = Task {
-      do { try await Task.sleep(for: .seconds(10)) } catch { return }
-      Issue.record("A stalled peer blocked the fast copy")
-      peer.finish()
+    var paced: URL?
+    let env = ProcessInfo.processInfo.environment
+    if kind == .dav && env["MOUNTLY_PAIR_PACED"] == "1" {
+      let root = URL(fileURLWithPath: try #require(env["MOUNTLY_READER_BARRIER"]))
+      try Data().write(to: root.appending(path: "pair-paced"), options: .withoutOverwriting)
+      paced = root.appending(path: "pair-paced.started")
     }
-    defer { timeout.cancel() }
+    let watch = Mutex(PairWatch())
     let prior = storage.transportHealth.pairedReadFallbacks
     let slow = try await storage.downloadPair(
       path, entry: entry, first: delayed, second: fast,
       progress: { index, count, _ in
-        if index == 0 && count == 0 {
+        if index == 1 {
+          watch.withLock { $0.advance(count) }
+        } else if count == 0 {
+          watch.withLock { $0.pause() }
+          let timeout = Task {
+            while !Task.isCancelled {
+              let current = watch.withLock { $0 }
+              guard let deadline = current.deadline else { return }
+              if deadline <= .now {
+                Issue.record(
+                  "No progress for ten seconds on \(kind.rawValue) at \(current.bytes) of \(entry.size) bytes with a stalled peer")
+                peer.finish()
+                return
+              }
+              do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            }
+          }
+          defer { timeout.cancel() }
           for await _ in ready { break }
         }
       },
       completed: { index, _ in
         if index == 1 {
+          watch.withLock { $0.finish() }
           peer.yield()
           peer.finish()
         }
       })
-    timeout.cancel()
+    if let paced { #expect(fm.fileExists(atPath: paced.path)) }
     #expect(slow == [.saved, .saved])
     #expect(storage.transportHealth.pairedReadFallbacks == prior + 1)
     #expect(try Data(contentsOf: delayed.url) == expected)

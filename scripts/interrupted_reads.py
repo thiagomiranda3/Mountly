@@ -737,7 +737,14 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.send_error(504)
                     return
                 time.sleep(0.005)
+        paced = False
         if name == "share" and first == 0:
+            # Arm only the intentionally stalled pair. Later independent
+            # reads use the original fixture timing.
+            marker = self.server.read_barrier / "pair-paced"
+            if marker.exists():
+                marker.rename(marker.with_suffix(".started"))
+                paced = True
             time.sleep(0.2)
         if name == "reconnect":
             if first != 0:
@@ -848,6 +855,8 @@ class InterruptedReads(BaseHTTPRequestHandler):
                     self.wfile.write(
                         PAYLOAD[position : min(position + 128 * 1024, last + 1)]
                     )
+                    if paced and position % (512 * 1024) == 0:
+                        time.sleep(1.45)
                     time.sleep(0.024)
                 return
             self.wfile.write(PAYLOAD[first : first + SPLIT if truncated else last + 1])

@@ -980,6 +980,8 @@ async def main():
             command += ["--filter", "largeWriteProof"]
         if os.getenv("MOUNTLY_PROOF_MEMORY") == "1":
             command += ["--filter", "writeProofMemory"]
+        if os.getenv("MOUNTLY_PAIR_PACED") == "1":
+            command += ["--filter", "twoExplicitDestinations"]
         if os.getenv("MOUNTLY_SHARED_READ_DELAY_MS") is not None:
             command += ["--filter", "concurrentNetworkReads"]
         if path_test:

@@ -161,6 +161,14 @@ No endpoint padrão da AWS, a [exclusão condicional](https://docs.aws.amazon.co
 
 O comando `.build-fixtures/bin/python scripts/fixtures.py` inclui duas verificações com S3 e WebDAV. Na suíte concorrente, a cópia para dois destinos exige integridade e permite leituras adicionais somente se um consumidor ficou para trás. Há também uma pausa deliberada até o outro destino publicar. O consumidor pausado deve retomar a versão escolhida, e `paired_read_fallbacks` deve aumentar em um. O ensaio de custo roda em um processo separado, sem a carga dos outros testes. Exige exatamente um GET para duas cópias de 4 MiB, com 60 ms de diferença na preparação e zero retomadas. Confira as linhas `Measured paired copies`.
 
+Para isolar a espera de um dos dois destinos, use a simulação de WebDAV lento.
+
+```sh
+MOUNTLY_PAIR_PACED=1 MOUNTLY_MINIO="$PWD/.build/tools/minio" .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O servidor entrega 4 MiB ao longo de mais de dez segundos. O cliente segura um destino até o outro publicar. O teste falha se o destino livre ficar dez segundos sem avançar enquanto o primeiro está parado. Listar a origem antes de iniciar a cópia não consome esse prazo. Avisos repetidos com a mesma contagem de bytes também não reiniciam a contagem. Além da ordem de conclusão, o teste confere a retomada independente do leitor em atraso e os bytes das duas cópias.
+
 ### Troca de nome durante a cópia
 
 ```sh
