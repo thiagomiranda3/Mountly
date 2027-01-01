@@ -1310,12 +1310,18 @@ package final class Storage: @unchecked Sendable {
   // file directly when possible. A point reply never refreshes the TTL
   // for siblings or authorizes a write. Keep auxiliary reads available.
   func conditionalEntry(_ path: String, session: UInt64) async throws -> Entry {
+    try await conditionalRead(path, session: session).entry
+  }
+
+  func conditionalRead(_ path: String, session: UInt64) async throws
+    -> (entry: Entry, revision: S3ReadRevision?)
+  {
     try await runRead(path, browsing: true, directoryInfo: true, session: session) { store in
-      if path.isEmpty { return .root }
+      if path.isEmpty { return (.root, nil) }
       let missing = Failure(L("Item não encontrado."), 404)
       if store.activeCatalog != nil {
         guard let entry = try store.lookup(path) else { throw missing }
-        return entry
+        return (entry, nil)
       }
       let parent = try store.canonical(path.remoteParent)
       guard let name = path.remoteName else { throw missing }
@@ -1326,15 +1332,16 @@ package final class Storage: @unchecked Sendable {
         let exact = parent.appendingRemote(known.name)
         switch store.profile.kind {
         case .s3:
-          if try store.remote.confirmsS3Read(exact, entry: known) { return known }
+          let reply = try store.remote.confirmsS3Read(exact, entry: known)
+          if reply.confirmed { return (known, reply.revision) }
         case .dav:
-          if try store.remote.davFileIfSupported(exact) == known { return known }
+          if try store.remote.davFileIfSupported(exact) == known { return (known, nil) }
         default: break
         }
       }
       let (entries, index) = try store.listCanonical(parent, fresh: true)
       guard let position = index[name] else { throw missing }
-      return entries[position]
+      return (entries[position], nil)
     }
   }
 

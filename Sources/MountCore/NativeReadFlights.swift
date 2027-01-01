@@ -122,11 +122,12 @@ struct NativeReadFlights {
     return Ticket(path: path, id: tail.id)
   }
 
-  mutating func attach(_ stage: NativeReadStage, to ticket: Ticket) {
+  @discardableResult mutating func attach(_ stage: NativeReadStage, to ticket: Ticket) -> Bool {
     guard let flight = active[ticket.path], flight.id == ticket.id, flight.stage == nil,
       stage.isFor(ticket.path)
-    else { return }
+    else { return false }
     active[ticket.path]?.stage = stage
+    return true
   }
 
   mutating func share(

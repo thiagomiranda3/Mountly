@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC34 · Em desenvolvimento
 
+### Compilação 309
+
+**[M317 · Evitar uma segunda transferência ao abrir no S3](BUILD.md#atalhos-em-uma-janela-do-finder).** No mesmo ensaio da compilação 308, o Finder pediu os cinco arquivos e três retomadas. Na abertura, os GETs ao S3 caíram de oito para cinco. O volume transferiu 14.739.574 bytes de conteúdo, 49,9% a menos. A cópia posterior com ⌘V ocorreu fora da janela de reaproveitamento. Incluindo essa cópia, a economia foi de 38,8%. As três consultas HEAD na abertura foram mantidas. No SFTP, que não ofereceu uma identidade de versão equivalente, a abertura continuou em 29.423.856 bytes. Os dez originais e as duas cópias locais passaram na comparação.
+
+Por até um segundo, o volume de rede pode conservar o último arquivo anônimo já verificado de 2 a 16 MiB. Uma retomada por data precisa do mesmo caminho, sessão e metadados. O [GET completo](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) e um [HEAD novo](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) precisam identificar a [mesma versão do objeto](https://docs.aws.amazon.com/AmazonS3/latest/userguide/versioning-workflows.html). O Mountly confere de novo o SHA-256 do conteúdo local inteiro antes de enviar o primeiro byte. Retomar não renova o prazo. Outra leitura completa libera a reserva anterior. A liberação ao vencer o prazo dispensa consultas periódicas.
+
+Dois objetos de 2.097.435 bytes com conteúdo idêntico confirmaram a diferença. O que tinha versão exigiu um HEAD e zero bytes de conteúdo na retomada. O que existia antes da ativação do histórico exigiu a releitura completa. A verificação recusou também a modificação de um único byte do prefixo no arquivo temporário. Passaram 1.018 testes Swift, as retomadas nos seis protocolos e o controle de movimentação após interrupção do SFTP.
+
 ### Compilação 308
 
 **[M317 · O que o Finder lê ao abrir uma pasta](BUILD.md#atalhos-em-uma-janela-do-finder).** Cada volume de rede continha dois textos, um ZIP de 2 MiB, dados de 4 MiB e um binário de 8 MiB. Sem janela, listar não gerou nenhum GET de conteúdo. Ao copiar o binário, o macOS pediu um corpo completo. Em algumas rodadas também pediu intervalos de 1 MiB. As leituras desses intervalos podem compartilhar a transferência principal ou chegar depois dela.
@@ -46,7 +54,7 @@ Outro cliente gravou no S3 enquanto o Mac enviava um arquivo local de 3.145.731 
 
 O Mountly sinalizou as duas falhas de gravação. Depois de ejetar ambos os volumes, exportamos as pendências e comparamos os 6.291.463 bytes com os arquivos de entrada. Conferimos também o histórico de cada chave. O controle com `FileManager` reproduziu os resultados sem abrir janelas.
 
-## RC32 · Em validação
+## RC32 · Publicação suspensa
 
 ### Compilação 304
 
@@ -55,6 +63,8 @@ O Mountly sinalizou as duas falhas de gravação. Depois de ejetar ambos os volu
 A ponte pode conceder um bloqueio limitado aos metadados durante essa leitura. Ele exige um arquivo criado nesta extração, renomeado na mesma pasta há menos de um minuto, com sessão, versão, nome, tamanho e data compatíveis. Uma faixa isolada, leituras simultâneas do mesmo arquivo ou uma versão diferente não permitem essa exceção. O bloqueio não confirma a leitura nem autoriza gravar, mover ou apagar. Não há espera artificial ou nova transferência para concluir o pedido.
 
 Nos seis protocolos, o laboratório pediu o bloqueio com a leitura em curso e depois de interromper o pedido e solicitar apenas o final. Nos doze cenários, o Mountly recusou a gravação com HTTP 412, preservou o original e permitiu recuperar a edição. O Thread Sanitizer acompanhou esses cenários e 25 testes selecionados. A suíte completa passou com 1.013 testes. Na extração real com e sem proteção, o `ditto` terminou sem avisos e conferimos o CRC e o conteúdo após a remontagem nos seis serviços.
+
+Na verificação integral da compilação 304, a extração passou nos seis protocolos. O editor de teste no FTP leu o texto certo após Salvar Como, mas falhou na leitura imediata do atributo de revisão. A nova montagem e a conferência independente no servidor encontraram o texto, o atributo e as versões anteriores corretos. A falha na primeira leitura bloqueou a publicação.
 
 ### Compilação 303
 

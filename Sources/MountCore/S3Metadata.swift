@@ -189,20 +189,24 @@ extension Remote {
 
   /// Use a HEAD for a previously listed object. A changed validator,
   /// timestamp or size requires a fresh listing before serving bytes.
-  func confirmsS3Read(_ path: String, entry: Entry) throws -> Bool {
+  func confirmsS3Read(_ path: String, entry: Entry) throws -> (
+    confirmed: Bool, revision: S3ReadRevision?
+  ) {
     guard p.kind == .s3, entry.versioned, !entry.directory,
       path.remoteName?.utf8.elementsEqual(entry.name.utf8) == true
-    else { return false }
+    else { return (false, nil) }
     do {
       try call(p.url(path), method: "HEAD")
     } catch let error as Failure where [405, 501].contains(error.status) {
-      return false
+      return (false, nil)
     }
     guard let handle else { throw S3Metadata.unavailable }
     let fields = try S3Metadata.response(handle, expected: nil, inspectOnly: true)
-    return fields["etag"]?.utf8.elementsEqual(entry.etag.utf8) == true
+    let confirmed =
+      fields["etag"]?.utf8.elementsEqual(entry.etag.utf8) == true
       && fields["content-length"] == String(entry.size)
       && fields["last-modified"] == httpDateFormatter().string(from: entry.modified)
+    return (confirmed, confirmed ? S3ReadRevision(path: path, entry: entry, fields: fields) : nil)
   }
 
   func confirmCatalogObject(_ path: String, entry: Entry) throws {

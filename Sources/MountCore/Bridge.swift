@@ -307,10 +307,13 @@ package final class Bridge: @unchecked Sendable {
         try await io.consume(body, to: nil)
         checkedProbe = request.method == "PROPFIND"
       }
+      var confirmedRevision: S3ReadRevision?
       func requestedEntry() async throws -> Entry {
         if let page = result.page { return page }
         if conditions.needsCurrentEntry {
-          return try await storage.conditionalEntry(path, session: readSession)
+          let current = try await storage.conditionalRead(path, session: readSession)
+          confirmedRevision = current.revision
+          return current.entry
         }
         return try await storage.stat(path, browsing: true, session: readSession)
       }
@@ -470,7 +473,7 @@ package final class Bridge: @unchecked Sendable {
             try await nativeReads.send(
               io, storage: storage, path: path, entry: e, range: range,
               session: token, status: status, fields: fields, ticket: ticket, receipt: &receipt,
-              datedResume: datedResume)
+              datedResume: datedResume, revision: confirmedRevision)
             complete = true
             return
           }

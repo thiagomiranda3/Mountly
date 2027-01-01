@@ -1144,6 +1144,9 @@ def run(base, root, store, env):
             "Small": b"m" * 4101, "._Report": b"m" * 265955, "Large": b"m" * ((2 << 20) + 283),
             "Changed": b"m" * 265955,
         }
+        # This object predates versioning. Its null version must not
+        # authorize reuse, even with the same strong ETag and length.
+        put_server(root, store, "S3", {"Unversioned": continuation["Large"]})
     bulk = env.get("MOUNTLY_FINDER_BULK_READ")
     if bulk:
         check(mode == "document" and bulk in ("all", *DIRECT), "Expected a bulk document run")
@@ -1397,7 +1400,8 @@ def run(base, root, store, env):
             if kind == "S3":
                 rows = list(observed_server(root, store, kind))
                 retained = retained_name(rows, "Resumed.bin")
-                expected.update({retained: resumed, "NoDigest.bin": resumed,
+                expected.update({"Unversioned": continuation["Large"],
+                                 retained: resumed, "NoDigest.bin": resumed,
                                  "Peer.bin": resumed[:16] + b"S" + resumed[17:]})
         elif mode == "document-tag-conflict":
             try:

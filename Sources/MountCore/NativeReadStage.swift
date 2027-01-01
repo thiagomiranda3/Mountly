@@ -16,6 +16,7 @@ final class NativeReadStage: Sendable {
   private let session: UInt64
   private let range: Range<Int64>
   private let body: Body
+  let revision: S3ReadRevision?
   // A large stage already has an independently verified digest. Hash
   // a small in-memory stage only for a full native response.
   var digest: Data {
@@ -68,12 +69,14 @@ final class NativeReadStage: Sendable {
   private static func receive(
     _ storage: Storage, path: String, entry: Entry, range: Range<Int64>, session: UInt64,
     resume: Data?, body: (Data) throws -> Void
-  ) async throws {
+  ) async throws -> S3ReadRevision? {
     guard let resume else {
+      var revision: S3ReadRevision?
       try await storage.consume(
-        path, entry: entry, range: range, browsing: true, session: session, singleDAV: true
+        path, entry: entry, range: range, browsing: true, session: session, singleDAV: true,
+        completed: { revision = $0 }
       ) { try body($0) }
-      return
+      return revision
     }
     guard range.lowerBound > 0, range.upperBound == entry.size else {
       throw Failure(L("Destino modificado."), 412)
@@ -98,6 +101,7 @@ final class NativeReadStage: Sendable {
     guard offset == entry.size, Data(hash.finalize()) == resume else {
       throw Failure(L("Destino modificado."), 412)
     }
+    return nil
   }
 
   init(
@@ -115,7 +119,7 @@ final class NativeReadStage: Sendable {
     self.range = range
     if range.count <= Self.block {
       var data = Data()
-      try await Self.receive(
+      revision = try await Self.receive(
         storage, path: path, entry: entry, range: range, session: session, resume: resume
       ) { bytes in
         guard !bytes.isEmpty, bytes.count <= range.count - data.count else { throw Self.incomplete }
@@ -145,7 +149,7 @@ final class NativeReadStage: Sendable {
     defer { activity.endPreparation(job) }
     var next = range.lowerBound
     var hash = SHA256()
-    try await Self.receive(
+    revision = try await Self.receive(
       storage, path: path, entry: entry, range: range, session: session, resume: resume
     ) { bytes in
       try Task.checkCancellation()
@@ -176,6 +180,19 @@ final class NativeReadStage: Sendable {
     guard stored == Data(hash.finalize()) else { throw Self.incomplete }
     try storage.checkReadSession(session)
     body = .file(file, grant, stored)
+  }
+
+  /// The new HEAD proves the object version. Independently hash the
+  /// anonymous local file again before trusting its prefix or suffix.
+  func checkReplay(_ expected: Data) throws {
+    guard case .file(let file, _, let original) = body,
+      original == expected, range == 0..<entry.size, revision != nil
+    else { throw Self.incomplete }
+    try StagingSpace.check(file.fileDescriptor)
+    let stored = try fileDigest(
+      descriptor: file.fileDescriptor,
+      accepting: { $0.st_size == self.entry.size && $0.st_nlink == 0 })
+    guard stored == expected else { throw Self.incomplete }
   }
 
   /// Independent positions allow a native seek to share a verified download
@@ -217,6 +234,7 @@ final class NativeReadDelivery: Sendable {
     var preparing: [ObjectIdentifier: Work] = [:]
     var flights = NativeReadFlights()
     var proofs = NativeResumeProofs()
+    var replay = NativeS3Replay()
   }
   private let state = Mutex(State())
 
@@ -225,7 +243,7 @@ final class NativeReadDelivery: Sendable {
   // on replacements, failures and invalidations as well as expiration.
   private func updating<T: Sendable>(_ path: String?, _ change: (inout State) -> T) -> T {
     let (result, held) = state.withLock { value in
-      let held = value.flights.retaining(path)
+      let held = (value.flights.retaining(path), value.replay.held)
       return (change(&value), held)
     }
     withExtendedLifetime(held) {}
@@ -241,13 +259,19 @@ final class NativeReadDelivery: Sendable {
       value.stopped = true
       value.flights.invalidate()
       value.proofs = NativeResumeProofs()
+      value.replay.invalidate()
       return Array(value.preparing.values)
     }
     for work in pending { work.cancel() }
   }
 
   func invalidate(_ path: String? = nil) {
-    updating(path) { $0.flights.invalidate(path) }
+    updating(path) { value in
+      value.flights.invalidate(path)
+      // A mutation fences all paths. Ordinary metadata probes cannot
+      // serve bytes. A replay still requires a new, matching S3 HEAD.
+      if path == nil { value.replay.invalidate() }
+    }
   }
 
   func arriving() -> NativeReadFlights.Ticket? {
@@ -267,6 +291,8 @@ final class NativeReadDelivery: Sendable {
     }
     return updating(path) { value in
       guard !value.stopped else { return nil }
+      // Drop the extra reservation before preparing another file.
+      value.replay.invalidate()
       return value.flights.begin(path)
     }
   }
@@ -287,9 +313,21 @@ final class NativeReadDelivery: Sendable {
   }
 
   func attach(_ stage: NativeReadStage, to ticket: NativeReadFlights.Ticket?) throws {
-    try state.withLock { value in
-      guard !value.stopped else { throw CancellationError() }
-      if let ticket { value.flights.attach(stage, to: ticket) }
+    let (stopped, deadline) = updating(ticket?.path) { value -> (Bool, ContinuousClock.Instant?) in
+      guard !value.stopped, let ticket, value.flights.attach(stage, to: ticket) else {
+        return (value.stopped, nil)
+      }
+      return (false, value.replay.offer(stage))
+    }
+    guard !stopped else { throw CancellationError() }
+    guard let deadline else { return }
+    Task.detached(priority: .utility) { [weak self] in
+      var next = deadline
+      while !Task.isCancelled {
+        try? await Task.sleep(until: next, clock: .continuous)
+        guard let later = self?.updating(nil, { $0.replay.expire() }) else { return }
+        next = later
+      }
     }
   }
 
@@ -330,7 +368,8 @@ final class NativeReadDelivery: Sendable {
   func send(
     _ io: HTTP, storage: Storage, path: String, entry: Entry, range: Range<Int64>,
     session: UInt64, status: Int, fields: [String: String], ticket: NativeReadFlights.Ticket?,
-    receipt: inout FinderReadProofs.Reader?, datedResume: Bool = false
+    receipt: inout FinderReadProofs.Reader?, datedResume: Bool = false,
+    revision: S3ReadRevision? = nil
   ) async throws {
     let epoch = storage.readActivity.epoch
     let partial = status == 206
@@ -344,7 +383,15 @@ final class NativeReadDelivery: Sendable {
       expected = nil
     }
     let stage: NativeReadStage
-    if partial, !datedResume, let ticket,
+    if let expected, let revision,
+      let replay = state.withLock({ value in
+        value.replay.match(
+          path, entry: entry, revision: revision, session: session, digest: expected)
+      })
+    {
+      try replay.checkReplay(expected)
+      stage = replay
+    } else if partial, !datedResume, let ticket,
       let shared = share(ticket, entry: entry, range: range, session: session)
     {
       stage = shared
@@ -365,7 +412,7 @@ final class NativeReadDelivery: Sendable {
           guard
             state.withLock({ $0.proofs.expected(path, entry: entry, session: session) }) == expected
           else { throw Failure(L("Destino modificado."), 412) }
-          // Only a dated resume has re-read and verified the entire object.
+          // Both dated paths have checked the entire object, including its prefix.
           receipt?.verifiedNativeBody(expected)
         } else if !partial, range == 0..<entry.size,
           storage.profile.kind.web || storage.profile.kind.usesRename

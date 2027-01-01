@@ -75,6 +75,10 @@ final class ReadPipe: @unchecked Sendable {
   let readWaiters = ReadWaiters()
   private var aborted = false, completed = false
   private var emitted: Int64 = 0
+  private var revision: S3ReadRevision?
+  var completedRevision: S3ReadRevision? {
+    condition.withLock { completed && !aborted ? revision : nil }
+  }
   var published: Int64 { condition.withLock { emitted } }
   // Producer only
   private var staging = Data()
@@ -289,7 +293,7 @@ final class ReadPipe: @unchecked Sendable {
     }
     return true
   }
-  func finish(_ error: Error? = nil) {
+  func finish(_ error: Error? = nil, revision: S3ReadRevision? = nil) {
     if changed {
       close(Failure(L("Destino modificado."), 412))
       return
@@ -302,6 +306,7 @@ final class ReadPipe: @unchecked Sendable {
       close(Failure(L("Leitura incompleta."), 502))
       return
     }
+    if let revision { condition.withLock { self.revision = revision } }
     if !staging.isEmpty { _ = emit() }
     close(nil)
   }
@@ -393,6 +398,7 @@ final class BulkReader: @unchecked Sendable {
     DispatchQueue.global(qos: .userInitiated).async { [self] in
       let transport = Remote(account, health: health)
       var failure: Error?
+      var revision: S3ReadRevision?
       do {
         let headers = entry.versioned ? ["If-Match: " + entry.etag] : []
         func fetch(from offset: Int = 0) throws {
@@ -405,7 +411,12 @@ final class BulkReader: @unchecked Sendable {
             start: range.lowerBound + Int64(offset), count: range.count - offset,
             fullSize: entry.size, pipe: pipe)
         }
-        do { try fetch() } catch let error as Failure
+        do {
+          try fetch()
+          // A retry may combine bytes from separate HTTP responses.
+          // Record the identity only on a single, successful transfer.
+          revision = S3ReadRevision.completeGET(transport, path: path, entry: entry, range: range)
+        } catch let error as Failure
           where error.interrupted && account.profile.kind.web && entry.versioned
           && pipe.received > 0 && pipe.received < range.count && pipe.active
         {
@@ -429,7 +440,7 @@ final class BulkReader: @unchecked Sendable {
         return Array(waiting.values)
       }
       for stream in streams { stream.finish() }
-      pipe.finish(failure)
+      pipe.finish(failure, revision: revision)
     }
     return ticket
   }
@@ -451,6 +462,7 @@ extension Storage {
     _ path: String, entry: Entry, range: Range<Int64>, prepared: StreamTicket? = nil,
     allowCachedFallback: Bool = true, copyControl: DownloadControl? = nil, browsing: Bool = false,
     session: UInt64? = nil, singleDAV: Bool = false,
+    completed: ((S3ReadRevision) -> Void)? = nil,
     body: (Data) async throws -> Void
   ) async throws {
     guard !entry.directory, range.lowerBound >= 0, range.upperBound <= entry.size else {
@@ -524,6 +536,7 @@ extension Storage {
     if let pipe = stream {
       do {
         try await drain(pipe)
+        if let completed, let revision = pipe.pipe.completedRevision { completed(revision) }
         return
       } catch is ReaderBehind {
         guard allowCachedFallback, entry.versioned, profile.kind.web else {

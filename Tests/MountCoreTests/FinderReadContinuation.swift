@@ -130,7 +130,10 @@
         }
       }
       print("NATIVE RESUME REFUSAL", kind.rawValue, refusal.status)
-      if kind == .s3 { try await protectedContinuation() }
+      if kind == .s3 {
+        try await exerciseS3Replay()
+        try await protectedContinuation()
+      }
     }
   }
 #endif
