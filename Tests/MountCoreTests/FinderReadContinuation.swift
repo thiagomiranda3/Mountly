@@ -120,7 +120,35 @@
       let file = root.appending(path: "Peer-" + kind.rawValue)
       try updated.write(to: file, options: .withoutOverwriting)
       let other = try profile(kind, hidden: true, writable: true)
-      try Remote(Account(other, secret: "test-only")).call(other.url(name), upload: file)
+      let peer = Remote(Account(other, secret: "test-only"))
+      if kind == .ftp && ProcessInfo.processInfo.environment["MOUNTLY_NATIVE_REVALIDATION"] == "1" {
+        // Real macOS cache expiry, separate from the deterministic HTTP
+        // replay below. The original and new FTP data have the same mtime.
+        let copy = root.appending(path: "Date-copy-FTP")
+        try await mounted(p) { point, bridge in
+          let observed = Mutex([String]())
+          bridge.testObserver.withLock { observer in
+            observer = Bridge.TestObserver(response: { path, method, status, flags, _ in
+              guard path == name && method == "GET" else { return }
+              observed.withLock { $0.append("\(status) " + flags) }
+            })
+          }
+          defer { bridge.testObserver.withLock { $0 = nil } }
+          let source = point.appending(path: name)
+          try #require(try Data(contentsOf: source) == original)
+          try peer.call(other.url(name), upload: file)
+          print("REVALIDATION waiting for macOS file cache expiry")
+          try await Task.sleep(for: .seconds(65))
+          try FileManager.default.copyItem(at: source, to: copy)
+          let replies = observed.withLock { $0 }
+          print("REVALIDATION mounted FTP", replies)
+          #expect(replies.contains("200 if-modified-since"))
+          #expect(try Data(contentsOf: copy) == updated)
+        }
+        #expect(try Data(contentsOf: copy) == updated)
+      } else {
+        try peer.call(other.url(name), upload: file)
+      }
       let refusal = try await client.call("GET", name, resume)
       #expect(refusal.status == 412 && refusal.data.isEmpty)
       // Carry the old digest into a read with the new entry even on
@@ -144,6 +172,24 @@
       // and both short suffixes should need just one scheduled send.
       let observed = writes.withLock { $0 }
       #expect(observed == ["Block 200": [1], "Block 206": [1], "Small 200": [2], "Small 206": [1]])
+      // A cached Finder item may outlive a same-second replacement.
+      // In the three FTP labs both writes have exactly the same timestamp.
+      // Other protocols also cover timestamps that move backwards.
+      let nativeDate = kind.usesFTP ? modified : "Sun, 06 Nov 2050 08:49:37 GMT"
+      let condition = ["If-Modified-Since": nativeDate]
+      let request = native.merging(condition) { _, newer in newer }
+      let head = try await client.call("HEAD", name, request)
+      #expect(
+        head.status == 200 && head.data.isEmpty && head["Content-Length"] == String(updated.count))
+      let result = try await client.call("GET", name, request)
+      if kind.usesFTP {
+        #expect(result["Last-Modified"] == modified)
+      }
+      print("NATIVE REVALIDATION", kind.rawValue, result.status, result.data.count)
+      #expect(result.status == 200 && result.data == updated)
+      // A separate HTTP client retains standard validator semantics.
+      let ordinary = try await client.call("GET", name, condition)
+      #expect(ordinary.status == 304 && ordinary.data.isEmpty)
       print("NATIVE RESUME REFUSAL", kind.rawValue, refusal.status)
       if kind == .s3 {
         try await exerciseS3Replay()

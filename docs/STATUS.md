@@ -10,6 +10,16 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC34 · Em desenvolvimento
 
+### Compilação 311
+
+**[M311 · Evitar uma cópia antiga com a mesma data](BUILD.md#revalidar-uma-cópia-do-macos).** Depois de concluir uma leitura, o [cliente WebDAV do macOS](https://github.com/apple-oss-distributions/webdavfs/blob/a239d37d7407700119e9c92f66f38ab0a296cb0f/mount.tproj/webdav_network.c#L3483-L3519) pode pedir para validar sua cópia com apenas a data de modificação. Um segundo cliente trocou um byte no começo de um arquivo de 265.955 bytes, preservando o tamanho. No FTP e nos dois modos FTPS o teste conservou a data original. No SFTP, WebDAV e S3 o pedido reproduziu uma data de cache posterior à do servidor.
+
+Antes da correção, a ponte respondeu HTTP 304 aos doze pedidos de cabeçalho e conteúdo nos seis serviços. A versão em cache poderia ficar desatualizada. Agora uma data isolada não autoriza o volume de rede a reutilizar o arquivo. As respostas de conteúdo trouxeram os 265.955 bytes atuais. O teste também confere a precedência de `If-None-Match`, as recusas por versão e a resposta condicional a um cliente HTTP independente.
+
+Essa proteção pode custar uma transferência completa em uma reabertura, mesmo se o conteúdo não mudou. Não há sondagem em segundo plano. Uma transferência parcial continua sujeita à verificação de retomada.
+
+Na montagem FTP real, a leitura inicial recebeu HTTP 200. Após 65 segundos, o macOS enviou `If-Modified-Since` com a data anterior. A cópia para a pasta local recebeu HTTP 200 e passou na conferência da nova versão, inclusive depois da ejeção. O Thread Sanitizer acompanhou 15 testes focados e a reprodução por HTTP nos seis serviços.
+
 ### Compilação 310
 
 **[M310 · Recusar a leitura de atributos em transição](BUILD.md#edição-em-um-processo-appkit).** Em uma pasta de rede, um editor abriu uma cópia criada com Salvar Como. O texto voltou correto. Durante o registro do último uso, `getxattr` informou sucesso e retornou 18 bytes do índice do AppleDouble no lugar do atributo do documento. A entrada do atributo tinha mudado da posição 160 para a 200. O formato observado é compatível com as [etapas separadas de localização e leitura no código público do XNU](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/vfs/vfs_xattr.c#L1550-L1625). O ensaio não identifica a versão desse código no sistema.

@@ -126,10 +126,10 @@ package struct HTTPConditions: Sendable {
 
   /// Only GET and HEAD can yield 304. Test If-Match first even if the
   /// representation would also match If-None-Match.
-  func notModified(_ current: Entry) throws -> Bool {
+  func notModified(_ current: Entry, allowDate: Bool = true) throws -> Bool {
     try checkMatch(current)
     if let excluded { return excluded.matches(current, strong: false) }
-    if let modifiedSince, current.modified.timeIntervalSince1970 > 0 {
+    if allowDate, let modifiedSince, current.modified.timeIntervalSince1970 > 0 {
       return current.modified.timeIntervalSince1970.rounded(.down)
         <= modifiedSince.timeIntervalSince1970
     }

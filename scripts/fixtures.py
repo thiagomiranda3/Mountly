@@ -108,6 +108,9 @@ def verify_external_writers(root, s3):
 
 def alter_staging(file):
     path = Path(os.fsdecode(file))
+    if path.name == "Changed":
+        from finder_roundtrip import match_finder_timestamp
+        match_finder_timestamp(path)
     if not path.name.endswith(".partial") or not path.parent.name.startswith(
         "Integrity-"
     ):

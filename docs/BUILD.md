@@ -2639,6 +2639,17 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=source-paths \
 
 O comando usa a operação de cópia do Finder com uma montagem oculta de S3 e 50 pastas de origem. Cada uma contém um documento e uma pasta vazia. O ensaio confere os originais no Mac e, depois da ejeção, os nomes, os bytes, todas as versões e a ausência de exclusões no MinIO. A mesma rodada sem `MOUNTLY_FINDER_NATIVE` usa `FileManager`. O caso `companions` envia também registros quase idênticos ao controle, mas com FinderInfo, bytes no mapa de recursos ou tamanho de origem desconhecido. Eles precisam permanecer íntegros nos seis servidores.
 
+### Revalidar uma cópia do macOS
+
+Na bateria `continuation`, o cliente primeiro lê o arquivo inteiro. Outro escritor troca um byte que o pedido de retomada não inclui. O laboratório de FTP reaplica a mesma data às duas gravações em FTP, FTPS explícito e FTPS implícito. Nos outros três serviços o teste simula uma versão mais recente em cache. O pedido do volume com `If-Modified-Since` deve receber o conteúdo atual, inclusive o prefixo. Para um cliente HTTP comum, a [validação por data](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.3) permanece habilitada.
+
+O comando abaixo acrescenta uma montagem FTP real à reprodução determinística. O cliente lê o arquivo, outro cliente envia a revisão e o teste espera 65 segundos para o macOS renovar a cópia. O log `REVALIDATION mounted FTP` lista as respostas aos GETs e os nomes dos validadores recebidos. Depois da ejeção, um processo independente compara o arquivo local e os dados no servidor.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=continuation \
+  MOUNTLY_NATIVE_REVALIDATION=1 .build-fixtures/bin/python scripts/fixtures.py
+```
+
 ### Edição em um processo AppKit
 
 O exemplo usa um editor descartável com `NSDocumentController`, `NSTextView` e `NSDocument`. Antes de montar, o teste faz as mesmas operações em uma pasta local. O painel de abertura recebe a pasta e o de salvamento recebe a pasta e o novo nome. As janelas ficam invisíveis, sem solicitar o foco, alterar os recentes ou usar a área de transferência. A navegação e os cliques em aplicativos de terceiros ainda exigem uma sessão interativa.

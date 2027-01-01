@@ -3,6 +3,7 @@ from collections import Counter
 from pathlib import Path
 import hashlib
 import io
+import os
 import random
 import zipfile
 import plistlib
@@ -64,6 +65,15 @@ def put_disk(folder, items):
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
+
+
+def match_finder_timestamp(path):
+    # The listener may revalidate a second client's different bytes with
+    # just an HTTP date. Preserve the mtime at both ends of the upload.
+    if (os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "continuation"
+            and path.name == "Changed"
+            and path.parent.name in {"Finder-FTP", "Finder-FTPS", "Finder-FTPS-Implicit"}):
+        os.utime(path, (1_721_234_567, 1_721_234_567), follow_symlinks=False)
 
 
 def put_server(root, store, kind, items):
@@ -1240,6 +1250,8 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 seed["Stalled/Check.txt"] = b"held"
         put_server(root, store, kind, seed)
+        if mode == "continuation" and kind != "S3":
+            match_finder_timestamp(root / f"Finder-{kind}" / "Changed")
     timeout = 1200 if bulk else 420
     if rounds:
         timeout = max(timeout, 90 + 2 * max(180, rounds * 15) * (1 if focus else len(DIRECT)))
@@ -1426,6 +1438,9 @@ def run(base, root, store, env):
             expected = dict(continuation)
             original = expected["Changed"]
             expected["Changed"] = original[:12] + b"l" + original[13:]
+            if kind == "FTP" and env.get("MOUNTLY_NATIVE_REVALIDATION") == "1":
+                check((target / "Date-copy-FTP").read_bytes() == expected["Changed"],
+                      "Stale FTP copy after macOS cache expiry")
             if kind == "S3":
                 rows = list(observed_server(root, store, kind))
                 retained = retained_name(rows, "Resumed.bin")

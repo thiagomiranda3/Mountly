@@ -298,9 +298,10 @@ package final class Bridge: @unchecked Sendable {
         try await io.respond(200, dav)
         return
       }
-      nativeGET =
-        request.method == "GET"
+      let nativeRead =
+        (request.method == "GET" || request.method == "HEAD")
         && (webDAVFS || attachment.withLock { $0 != nil })
+      nativeGET = request.method == "GET" && nativeRead
       let visible = try parse(request.target)
       let browsing = ["PROPFIND", "GET", "HEAD"].contains(request.method)
       if !browsing, pages.contains(visible) {
@@ -428,7 +429,12 @@ package final class Bridge: @unchecked Sendable {
         ]
         if !e.etag.isEmpty { fields["ETag"] = e.etag }
         if e.directory && request.method == "GET" { throw Failure(L("Pasta."), 405) }
-        if try conditions.notModified(e) {
+        // WebDAVFS revalidates a completed download with a date alone.
+        // The remote can reuse or restore that second for different
+        // bytes. A 304 would let the Mac keep the old body. An explicit
+        // If-None-Match still takes precedence. Dated resumes below
+        // require independent proof of the entire representation.
+        if try conditions.notModified(e, allowDate: !nativeRead) {
           try await io.respond(304, fields)
           return
         }

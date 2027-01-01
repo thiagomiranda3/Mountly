@@ -161,7 +161,13 @@ struct NetworkVolume {
   let old = "Thu, 01 Jan 1970 00:00:01 GMT"
   let future = "Sun, 06 Nov 2050 08:49:37 GMT"
   let same = httpDateFormatter().string(from: entry.modified)
-  #expect(try HTTPConditions(["if-modified-since": same]).notModified(entry))
+  let byDate = try HTTPConditions(["if-modified-since": same])
+  #expect(try byDate.notModified(entry))
+  #expect(try !byDate.notModified(entry, allowDate: false))
+  #expect(try none.notModified(entry, allowDate: false))
+  #expect(throws: Failure.self) { try other.notModified(entry, allowDate: false) }
+  let both = try HTTPConditions(["if-none-match": entry.etag, "if-modified-since": old])
+  #expect(try both.notModified(entry, allowDate: false))
   #expect(try !HTTPConditions(["if-modified-since": old]).notModified(entry))
   #expect(
     try !HTTPConditions(["if-modified-since": future, "if-none-match": nfd]).notModified(entry))
