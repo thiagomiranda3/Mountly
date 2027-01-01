@@ -11,13 +11,15 @@ struct CloudCopyDropZone: View {
     HStack(spacing: 10) {
       Image(systemName: "doc").font(.title3).foregroundStyle(.tint)
       VStack(alignment: .leading, spacing: 2) {
-        Text(L("Arraste um arquivo do Finder para revisar")).fontWeight(.medium)
+        Text(L("Arraste ou cole um arquivo do Finder")).fontWeight(.medium)
         Text(
           flow.connection.kind == .dropbox
             ? L("Um arquivo local de até 1 GiB") : L("Um arquivo local de 1 byte a 1 GiB")
         )
         .font(.callout).foregroundStyle(.secondary)
       }
+      Spacer(minLength: 0)
+      if flow.acceptsDrop { PasteHint() }
     }
     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
     .background(
@@ -28,8 +30,11 @@ struct CloudCopyDropZone: View {
         Color.accentColor.opacity(targeted ? 1 : 0.45),
         style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
       if flow.acceptsDrop {
-        DropArea(targeted: $targeted, singleFile: true, accept: flow.dropDocument) {
-          if flow.acceptsDrop { flow.issue = L("Arraste apenas um arquivo local do Finder.") }
+        DropArea(
+          targeted: $targeted, singleFile: true, ready: { flow.acceptsDrop },
+          accept: flow.dropDocument
+        ) {
+          if flow.acceptsDrop { flow.issue = L("Escolha apenas um arquivo local do Finder.") }
         }
         .onDisappear { targeted = false }
       }

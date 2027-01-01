@@ -2071,7 +2071,7 @@ for lang in pt-BR en; do
 done
 ```
 
-O teste das janelas usa uma área de transferência privada do AppKit. Verifica a área real de recepção, o modo de cópia, o bloqueio de um segundo gesto e a integridade dos dois arquivos de origem. O teste do Google Drive também simula a montagem de um disco sobre a pasta do JSON antes da autorização. As imagens ficam em `.build/views/<idioma>/cloud-drop-*.png`.
+O teste das janelas usa uma área de transferência privada do AppKit. O próprio painel oculto recebe o evento de ⌘V. O teste confere o menu, a ação de acessibilidade e a recusa de uma troca de seleção durante a leitura. Um campo de texto com foco e uma tecla repetida devem produzir zero leituras de arquivos. Verifica a área real de recepção, o modo de cópia, o bloqueio de um segundo gesto e a integridade dos dois arquivos de origem. O teste do Google Drive também simula a montagem de um disco sobre a pasta do JSON antes da autorização. As imagens ficam em `.build/views/<idioma>/cloud-drop-*.png`.
 
 Os testes do núcleo trocam o arquivo durante a inspeção da pasta e verificam a política de download da thread. Para testar o gesto completo, use uma conta de teste, arraste um documento do Finder e tente substituí-lo por outro sem clicar em **Trocar…**. Confira que o primeiro permanece selecionado. Repita com um arquivo só na nuvem e confira que o provedor não iniciou um download. Feche a janela antes de autorizar.
 
@@ -2085,7 +2085,7 @@ MOUNTLY_MANAGER_TEST=1 MOUNTLY_LANG=pt-BR MOUNTLY_MINIO="$PWD/.build/tools/minio
 
 O primeiro comando cobre entradas inválidas, nomes equivalentes, links, troca de arquivo ou diretório e mudança enquanto a consulta aguarda o destino. O MinIO descartável recebe apenas os itens selecionados após confirmação. Um segundo cliente confere a lista de chaves e os bytes, inclusive de um objeto preexistente.
 
-O terceiro comando usa montagens descartáveis. Na janela do S3, exercita o [receptor do AppKit](https://developer.apple.com/documentation/appkit/nsdraggingdestination) com uma área de transferência privada. A única operação aceita é [cópia](https://developer.apple.com/documentation/appkit/nsdragoperation/copy). Misturar texto com arquivos, repetir um item, exigir movimento ou oferecer somente um link precisa falhar. A prévia deve mostrar três itens, sem enviar nada. A ejeção invalida a seleção.
+O terceiro comando usa montagens descartáveis. O atalho ⌘V deve montar uma prévia com exatamente três linhas e nenhum envio. Na janela do S3, o teste exercita o [receptor do AppKit](https://developer.apple.com/documentation/appkit/nsdraggingdestination) com uma área de transferência privada. A única operação aceita é [cópia](https://developer.apple.com/documentation/appkit/nsdragoperation/copy). Misturar texto com arquivos, repetir um item, exigir movimento ou oferecer somente um link precisa falhar. A prévia deve mostrar três itens, sem enviar nada. A ejeção invalida a seleção.
 
 Para conferir o gesto manual, arraste itens de uma pasta de teste no Finder para a janela. Use a seta para voltar, repita a seleção pelo teclado e feche durante a listagem. Confira que os originais continuam intactos e o destino não mudou. O arraste direto entre dois volumes do Finder tem roteiro próprio em M178.
 

@@ -40,16 +40,21 @@ struct FinderSelection: Sendable {
   }
 
   @MainActor static func input(_ pasteboard: NSPasteboard) throws -> [URL] {
+    let generation = pasteboard.changeCount
     guard let items = pasteboard.pasteboardItems, (1...256).contains(items.count) else {
       throw invalid
     }
-    return try items.map { item in
+    let urls = try items.map { item in
       guard let value = item.string(forType: .fileURL),
         let file = URL(string: value), file.isFileURL, file.query == nil, file.fragment == nil,
         file.host == nil || file.host == "" || file.host == "localhost"
       else { throw invalid }
       return file
     }
+    // A promised representation may resolve while the user copies a
+    // different selection. Never review items from two generations.
+    guard generation == pasteboard.changeCount else { throw invalid }
+    return urls
   }
 
   struct Batch: Sendable {

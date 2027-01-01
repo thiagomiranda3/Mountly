@@ -499,13 +499,15 @@ Cada nível mostra nomes exclusivos de A ou B, tamanhos ou tipos divergentes e i
 
 ### Arrastar do Finder para uma prévia
 
-Na compilação 138, abra **Arquivos** em um volume de rede, navegue até o destino e clique em **Simular com itens do Finder…**. A janela fica aberta enquanto você escolhe os originais no Finder.
+Abra **Arquivos** em um volume de rede, navegue até o destino e clique em **Simular com itens do Finder…**. A janela fica aberta enquanto você escolhe os originais no Finder.
 
-1. Arraste para a janela até 256 arquivos ou pastas de uma mesma pasta local. Pelo teclado, use **Escolher itens…**.
+1. Selecione até 256 arquivos ou pastas da mesma pasta local no Finder. Use ⌘C, volte à janela do Mountly e pressione ⌘V. Também é possível arrastar a seleção ou usar **Escolher itens…**.
 2. Confira o destino e os itens selecionados. Uma pasta inclui seu conteúdo. **Atualizar** mantém a seleção. Use a seta para voltar e escolher outros itens.
 3. Em S3 de rede com escrita, **Revisar novos…** permite copiar somente itens novos depois da confirmação. Consulte os [limites de envio](#enviar-apenas-os-itens-novos-ao-s3). Nos demais destinos, a janela oferece simulação e comparação.
 
-O gesto mantém os originais no Mac. Se a origem permitir apenas mover, se a seleção incluir links no primeiro nível ou se uma parte dela for inválida, o Mountly recusa o conjunto. Se uma versão mudar durante a revisão, confira os originais antes de recomeçar.
+Desde a compilação 288, a área tracejada também oferece **Colar do Finder** no menu de contexto. Para copiar entre pastas no próprio Finder, use ⌘C e ⌘V diretamente, sem abrir a simulação.
+
+A simulação mantém os originais no Mac. Se a origem permitir apenas mover, se a seleção incluir links no primeiro nível ou se uma parte dela for inválida, o Mountly recusa o conjunto. Se uma versão mudar durante a revisão, confira os originais antes de recomeçar.
 
 <img src="docs/images/finder-selected.png" alt="Prévia de três itens do Finder com dois arquivos novos e um arquivo já existente" width="640">
 
@@ -1006,9 +1008,9 @@ Para interromper o acesso no servidor, ejete o volume, abra o editor da conexão
 
 ### Arrastar um arquivo para a nuvem
 
-A partir da compilação 250, abra **Cópia no Dropbox…**, **Cópia no OneDrive…** ou **Cópia no Google Drive…** nos detalhes da conexão montada. Arraste **um arquivo** do Finder até a área tracejada ou clique em **Escolher arquivo…**. Soltar o arquivo só prepara a revisão. O original fica onde está. Confira a conta e o destino antes de autorizar e confirmar o envio.
+A partir da compilação 250, abra **Cópia no Dropbox…**, **Cópia no OneDrive…** ou **Cópia no Google Drive…** nos detalhes da conexão montada. Para revisar **um arquivo local**, copie-o no Finder com ⌘C e use ⌘V na janela do Mountly a partir da compilação 288. Você também pode arrastar o arquivo até a área tracejada ou clicar em **Escolher arquivo…**. A seleção só prepara a revisão. O original fica onde está. Confira a conta e o destino antes de autorizar e confirmar o envio.
 
-<img src="docs/images/cloud-drop.png" alt="Janela do Dropbox com área para arrastar um arquivo do Finder e atalho para as tentativas anteriores" width="425">
+<img src="docs/images/cloud-drop.png" alt="Janela do Dropbox com área para arrastar ou colar um arquivo do Finder e atalho para as tentativas anteriores" width="425">
 
 Selecione um documento já baixado no Mac, fora dos discos do Mountly e sem links. O limite é 1 GiB. O Dropbox também aceita arquivos vazios. Para trocar o documento, clique em **Trocar…**. No Google Drive, escolha o JSON de configuração pelo botão **Escolher JSON…**. A área tracejada recebe apenas o documento.
 

@@ -16,6 +16,14 @@
     static func exerciseDrop(_ panel: CloudCopyWindow, source: URL, other: URL, volume: URL)
       async throws
     {
+      for paste in [false, true] {
+        try await exerciseDrop(panel, source: source, other: other, volume: volume, paste: paste)
+      }
+    }
+
+    private static func exerciseDrop(
+      _ panel: CloudCopyWindow, source: URL, other: URL, volume: URL, paste: Bool
+    ) async throws {
       let board = NSPasteboard.withUniqueName()
       defer { board.releaseGlobally() }
       func input(_ values: [String]) throws {
@@ -50,7 +58,10 @@
       let layer = try await area()
       try capture(contents(panel).frame(width: host.frame.width, height: host.frame.height), "cloud-drop-\(panel.connection.kind.rawValue)")
       try input([source.absoluteString, other.absoluteString])
-      guard layer.operation(.copy, board).isEmpty, !layer.receive(.copy, board) else {
+      let probe = try paste ? LocalPasteProbe(layer, from: board) : nil
+      try probe?.checkEditing()
+      try probe?.send(.menu)
+      guard !panel.working, panel.selection == nil, layer.operation(.copy, board).isEmpty, !layer.receive(.copy, board) else {
         throw Failure("Selected a subset of a drop")
       }
       for value in [
@@ -64,7 +75,12 @@
 
       let managed = volume.appending(path: "managed.txt", directoryHint: .notDirectory)
       try input([managed.absoluteString])
-      guard layer.receive(.copy, board) else { throw Failure("Missing async document check") }
+      if let probe {
+        try probe.send(.voiceOver)
+        try probe.checkInactive()
+      } else if !layer.receive(.copy, board) {
+        throw Failure("Missing async document check")
+      }
       for _ in 0..<400 where panel.working { try await Task.sleep(for: .milliseconds(10)) }
       guard !panel.working, panel.selection == nil,
         panel.issue
@@ -78,9 +94,16 @@
       try input([source.absoluteString])
       let count = board.changeCount
       guard !ready.receive(.move, board), !ready.receive(.link, board),
-        ready.operation([.move, .copy], board) == .copy,
-        ready.receive(.copy, board), panel.working, !ready.receive(.copy, board),
-        board.changeCount == count
+        ready.operation([.move, .copy], board) == .copy
+      else { throw Failure("Unexpected drag operation") }
+      if paste {
+        let keyboard = try LocalPasteProbe(ready, from: board)
+        try keyboard.send(.shortcut)
+        try keyboard.checkInactive()
+      } else if !ready.receive(.copy, board) {
+        throw Failure("Missing drop")
+      }
+      guard panel.working, !ready.receive(.copy, board), board.changeCount == count
       else { throw Failure("Unexpected drag behavior during inspection") }
       try input([other.absoluteString])
       for _ in 0..<400 where panel.working { try await Task.sleep(for: .milliseconds(10)) }
@@ -92,6 +115,7 @@
         try Data(contentsOf: other) == Data("second".utf8)
       else { throw Failure("A second drop displaced the reviewed file") }
       panel.clear()
+      if paste { print("PASS Command-V on the cloud window, editing focus, menu and accessibility") }
       print("PASS cloud copy AppKit drop to review, mixed/move/managed/busy/replacement refused")
     }
   }

@@ -7,6 +7,14 @@
   @MainActor func exerciseLocalDrop(
     _ model: Manager, origin: MountedOrigin, storage: Storage, source: URL
   ) async throws {
+    for paste in [false, true] {
+      try await exerciseLocalDrop(model, origin: origin, storage: storage, source: source, paste: paste)
+    }
+  }
+
+  @MainActor private func exerciseLocalDrop(
+    _ model: Manager, origin: MountedOrigin, storage: Storage, source: URL, paste: Bool
+  ) async throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     let window = TransferPreviewWindow(
@@ -46,15 +54,25 @@
     else { throw Failure("Missing drag receiver") }
     try savePreview(view, name: "finder-selection")
     let old = storage.transportHealth.operations["PUT", default: 0]
+    let probe = try paste ? LocalPasteProbe(layer, from: board) : nil
+    try probe?.checkEditing()
     try input(["Cartaz.pdf", nil])
+    try probe?.send(.menu)
     guard !layer.receive(.copy, board) else { throw Failure("Accepted partial drop") }
     try input(["Cartaz.pdf", "Cartaz.pdf"])
+    try probe?.send(.voiceOver)
     guard !layer.receive(.copy, board) else { throw Failure("Accepted duplicate drop") }
     try input(["Cartaz.pdf", "Resumo.txt", "existente.txt"])
     let changes = board.changeCount
     guard !layer.receive(.move, board), !layer.receive(.link, board),
-      layer.operation([.copy, .move], board) == .copy, layer.receive(.copy, board)
+      layer.operation([.copy, .move], board) == .copy
     else { throw Failure("Wrong drag operation") }
+    if let probe {
+      try probe.send(.shortcut)
+      try probe.checkInactive()
+    } else if !layer.receive(.copy, board) {
+      throw Failure("Did not forward a copy")
+    }
     for _ in 0..<200 {
       view.layoutSubtreeIfNeeded()
       if find(NSTableView.self, in: view)?.numberOfRows == 3 { break }
@@ -69,6 +87,7 @@
       try Data(contentsOf: source.appendingPathComponent("Cartaz.pdf")) == Data("from Mac".utf8)
     else { throw Failure("Drop changed data or included unselected items") }
     try savePreview(view, name: "finder-selected")
+    if paste { print("PASS Command-V on the S3 window, editing focus, menu and accessibility") }
     print(
       "PASS AppKit copy only, mixed and repeated items refused, three selected rows and no upload")
   }

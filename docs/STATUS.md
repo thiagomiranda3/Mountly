@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.26
+# Mountly 1.0.0-rc.27
 
 ## Validação entre macOS e Linux
 
@@ -7,6 +7,14 @@
 **[M227 · Escritores independentes em contêineres](BUILD.md#clientes-linux-no-docker).** Em 30 de dezembro, os seis protocolos passaram nos 54 casos de publicação usando o núcleo Swift no Mac, servidores no Docker e outro escritor no Alpine. Em processos novos, com os servidores removidos, o Mountly exportou as 42 edições pendentes. A conferência de todos os bytes passou. A execução com diagnósticos levou cerca de um minuto com as imagens já disponíveis.
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
+
+## RC27 · Em desenvolvimento
+
+### Compilação 288
+
+**[M308 · Colar em uma janela de revisão](../README.md#arrastar-do-finder-para-uma-prévia).** Use ⌘V, o menu **Colar do Finder** ou a ação de acessibilidade na área tracejada. A simulação aceita até 256 itens da mesma pasta local. Os painéis de cópia do Dropbox, do OneDrive e do Google Drive aceitam um arquivo local. A seleção segue para a mesma conferência usada ao arrastar. A colagem preserva a origem e não inicia um envio.
+
+O comando vale dentro da janela que recebe os arquivos. Ele não monitora o teclado ou a área de transferência do Mac. Os testes em português e inglês enviaram o atalho à janela AppKit oculta. Usaram áreas privadas para testar foco em texto, repetição de tecla, leitura adiada de uma seleção trocada, origem inválida, comando durante a conferência e seleção múltipla no S3. A colagem entre janelas do Finder continua a cargo do sistema.
 
 ## RC26 · Em validação
 

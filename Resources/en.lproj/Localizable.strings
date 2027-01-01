@@ -1251,7 +1251,6 @@
 "Escolha até 256 arquivos ou pastas do mesmo diretório local, sem links." = "Choose up to 256 files or folders in the same local directory, without links.";
 "A seleção local mudou. Confira os originais e selecione novamente." = "The local selection changed. Check the originals and select them again.";
 "Simular com itens do Finder…" = "Preview Finder items…";
-"Arraste arquivos ou pastas do Finder" = "Drag files or folders from Finder";
 "Escolher itens…" = "Choose items…";
 "Até 256 itens de uma mesma pasta local." = "Up to 256 items from one local folder.";
 "A simulação preserva os originais. Só os itens novos podem ser enviados, após confirmação." = "The preview preserves the originals. Only new items can be uploaded after confirmation.";
@@ -1930,8 +1929,7 @@
 "Confirmo o envio para esta pasta compartilhada." = "I confirm sending to this shared folder.";
 "Se a pasta for movida durante o envio, a cópia pode acompanhá-la e ficar visível a quem tiver acesso no novo local." = "If the folder moves during the transfer, the copy may follow it and become visible to people with access at the new location.";
 "ID da pasta" = "Folder ID";
-"Arraste um arquivo do Finder para revisar" = "Drag a file from Finder to review it";
-"Arraste apenas um arquivo local do Finder." = "Drag just one local file from Finder.";
+"Escolha apenas um arquivo local do Finder." = "Choose just one local file from Finder.";
 "Duplicar em lote no %@" = "Duplicate in %@";
 "Conferindo nomes no %@…" = "Checking names in %@…";
 "Criando cópias no %@…" = "Creating copies in %@…";
@@ -2012,3 +2010,6 @@
 "Salvar documento e atributos…" = "Save Document and Attributes…";
 "Salvar apenas o documento…" = "Save Document Only…";
 "Salvar atributos…" = "Save Attributes…";
+"Colar do Finder" = "Paste from Finder";
+"Arraste ou cole arquivos e pastas do Finder" = "Drag or paste files and folders from Finder";
+"Arraste ou cole um arquivo do Finder" = "Drag or paste a file from Finder";
