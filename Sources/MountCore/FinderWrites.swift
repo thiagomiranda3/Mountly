@@ -324,7 +324,7 @@ struct FinderWrites: Sendable {
         if let update {
           if let document {
             try journal.awaitDocument(document, digest: expected)
-            file.document = FinderDocumentSave.Stage(journal, proposed: document)
+            file.document = FinderDocumentSave.Stage(journal, proposed: document, folder: saveFolder)
             checkpoints.completedSave(saveFolder, session: token)
           }
           try await locks.confirm(lockPath, update: update, result: file)
@@ -356,10 +356,29 @@ struct FinderWrites: Sendable {
     try? await io.respond(prior == nil && placeholder == nil ? 201 : 204)
   }
 
+  private func retainDocument(
+    _ journal: Journal?, file: FinderLocks.File?, target: String, error: Error
+  ) async -> Bool {
+    guard let journal, let file, let digest = file.digest,
+      retainFailure(journal, digest: digest, error: error)
+    else { return false }
+    if let metadata = await locks.failedDocumentAttributes(file, target: target) {
+      // A missing pair never turns a failed save into a success. The
+      // independently sealed originals remain available for export.
+      try? journal.pairDocument(with: metadata, for: storage.profile)
+      return verifyFailure(journal, digest: digest)
+    }
+    return true
+  }
+
   private func retainFailure(_ journal: Journal, digest: Data, error: Error) -> Bool {
     if (try? PendingUpload(folder: journal.folder).documentDestination) == nil {
       try? journal.recordFailure(error)
     }
+    return verifyFailure(journal, digest: digest)
+  }
+
+  private func verifyFailure(_ journal: Journal, digest: Data) -> Bool {
     guard let job = try? PendingUpload(folder: journal.folder),
       job.canRecover || job.documentDestination != nil,
       job.sealedUpload == digest,
@@ -534,10 +553,8 @@ struct FinderWrites: Sendable {
         conflict.journal
         ?? (try? FinderDocumentSave.emptyJournal(
           for: conflict.file, target: dest, profile: storage.profile, root: journalRoot))
-      let verified =
-        journal.map {
-          retainFailure($0, digest: conflict.digest, error: conflict.failure)
-        } ?? false
+      let verified = await retainDocument(
+        journal, file: conflict.file, target: dest, error: conflict.failure)
       events(
         UploadEvent(
           id: requestID, path: dest, stage: .failed(conflict.failure.localizedDescription),
@@ -602,10 +619,8 @@ struct FinderWrites: Sendable {
         throw refusal
       }
       if let save = transfer.save {
-        var verified = false
-        if let journal = save.journal, let digest = transfer.file?.digest {
-          verified = retainFailure(journal, digest: digest, error: error)
-        }
+        let verified = await retainDocument(
+          save.journal, file: transfer.file, target: dest, error: error)
         events(
           UploadEvent(
             id: requestID, path: dest, stage: .failed(error.localizedDescription),

@@ -2401,7 +2401,7 @@ O exemplo usa um editor descartável com `NSDocumentController`, `NSTextView` e 
 
 Cada revisão leva um atributo próprio. O processo seguinte reabre cada documento, confere esse atributo e lê o texto com `NSFileCoordinator`. O verificador independente lê o índice de atributos de cada AppleDouble, compara os bytes das revisões correspondentes e procura arquivos extras no servidor. O macOS pode agrupar atualizações da data do último acesso.
 
-Em `editor-race`, o segundo escritor troca o original durante o salvamento automático e **Salvar**. Também ocupa destinos novos antes da exportação de cópia e de **Salvar Como**. A operação deve retornar erro e o editor deve continuar associado ao original com a alteração aberta. O teste exporta somente para destinos locais novos e compara as quatro edições e seus metadados. O [laboratório Docker](#disco-do-mac-e-edição-pelo-linux) repete a disputa com um cliente Linux.
+Em `editor-race`, o segundo escritor troca o original durante o salvamento automático e **Salvar**. Também ocupa destinos novos antes da exportação de cópia e de **Salvar Como**. A operação deve retornar erro e o editor deve continuar associado ao original com a alteração aberta. Com o volume ainda montado, o teste confere os quatro pares de recibos e exporta cada par para uma nova pasta local. Após a ejeção, confere também as exportações individuais. Os arquivos de texto e os arquivos `.appledouble` precisam ter os mesmos bytes das versões provisórias registradas no servidor. O [laboratório Docker](#disco-do-mac-e-edição-pelo-linux) repete a disputa com um cliente Linux.
 
 ### Repetir uma cópia interrompida
 

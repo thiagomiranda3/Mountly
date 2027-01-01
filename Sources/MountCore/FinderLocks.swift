@@ -147,7 +147,6 @@ actor FinderLocks {
     let failure: Failure
     let journal: Journal?
     let file: File
-    let digest: Data
   }
 
   func beginMove(
@@ -191,9 +190,9 @@ actor FinderLocks {
       // after a refusal, even after a successful intervening UNLOCK.
       if moving[path] == nil { refuseCleanup(path, now: now) }
       if moving[target] == nil { refuseCleanup(target, now: now) }
-      guard editor, let file, let digest = file.digest else { throw failure }
+      guard editor, let file, file.digest != nil else { throw failure }
       throw RefusedDocument(
-        failure: failure, journal: file.document?.take(), file: file, digest: digest)
+        failure: failure, journal: file.document?.take(), file: file)
     }
     let move = Move(
       source: path, target: target, file: file, save: save, protectCleanup: reviewing != nil)
@@ -240,6 +239,33 @@ actor FinderLocks {
     moving[pair.archive] = move
     moving[main] = move
     return move
+  }
+
+  /// Withdraw only the completed AppleDouble from the same failed
+  /// attempt. A pending or reopened lock, another session, or the same
+  /// path in a later AppKit directory must keep its writer and its rights.
+  func failedDocumentAttributes(
+    _ document: File, target: String, now: ContinuousClock.Instant = .now
+  ) -> Journal? {
+    guard document.origin == .created, !document.transient, !document.entry.directory,
+      let stage = document.document, let attempt = stage.attempt,
+      stage.proposed.utf8.elementsEqual(target.utf8),
+      let path = FinderAtomicCompanion.sidecar(document.path),
+      let proposed = FinderAtomicCompanion.sidecar(target),
+      items[path] == nil, moving[path] == nil,
+      let record = try? previous(path, now: now), record.closed, !record.failed
+    else { return nil }
+    let file = record.file
+    guard file.path.utf8.elementsEqual(path.utf8), file.origin == .created, !file.initial,
+      !file.transient, !file.entry.directory, file.session == document.session,
+      file.digest?.count == 32, let companion = file.document, companion.attempt == attempt,
+      companion.proposed.utf8.elementsEqual(proposed.utf8),
+      let journal = companion.take()
+    else { return nil }
+    // Do not allow a cleanup or a late MOVE to publish the attributes
+    // over the version that won the conflict. Never touch its lock.
+    refuseCleanup(path, now: now)
+    return journal
   }
 
   func cancelMove(_ move: Move, failed: Bool = false) {

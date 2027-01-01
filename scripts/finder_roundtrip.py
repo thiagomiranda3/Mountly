@@ -137,6 +137,10 @@ def verify_editor_race(kind, target, entries):
               f"{kind} different draft after {label}")
         check((target / f"Recovered-{kind}-{label}.appledouble").read_bytes() == expected[stage + "._" + leaf],
               f"{kind} different editor attributes after {label}")
+        together = target / f"Together-{kind}-{label}"
+        check({p.name: p.read_bytes() for p in together.iterdir()} == {
+            leaf: draft, leaf + ".appledouble": expected[stage + "._" + leaf]},
+            f"{kind} different grouped export while mounted after {label}")
     editor_history(kind, rows, expected, history)
     verify(kind, raw, expected, placeholders="editor-race")
     print("PASS AppKit conflicts, peer, unsaved text and exported attributes", kind)

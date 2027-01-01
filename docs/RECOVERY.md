@@ -29,6 +29,10 @@ A partir da compilação 280, as novas reservas podem acompanhar a pasta e as su
 
 Em **Ver pendências**, procure o nome do documento. Quando o editor usa um arquivo intermediário reconhecido pelo Mountly, o painel também mostra **Arquivo temporário** e o caminho de trabalho. A edição recebida fica disponível para salvar fora do volume. Confira o conteúdo do arquivo local, do documento e de qualquer temporário no servidor. Evite excluir um deles até identificar a versão que quer manter.
 
+Quando aparecer **Documento sem confirmação · com atributos do Mac**, abra **Ações → Salvar documento e atributos…**. Escolha um nome livre para uma pasta no Mac. É possível fazer isso com o volume ainda montado. A pasta contém o documento e uma cópia visível dos atributos originais, como `Relatório.txt.appledouble`. Essa cópia separada preserva os bytes recebidos. Guardá-la não reaplica etiquetas ao documento.
+
+Cada tentativa de salvar tem sua própria identificação, mesmo que os caminhos temporários coincidam. Se o par estiver ocupado, incompleto ou divergente, a pasta não será publicada. Para conferir o conteúdo individual, use **Salvar apenas o documento…** e **Salvar atributos…** nas respectivas linhas. As duas pendências ficam disponíveis após a exportação. O Mountly não reenvia esses arquivos ao servidor.
+
 Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zero bytes. Se o aplicativo perdeu a conexão antes de enviar o conteúdo, verifique também a cópia que ainda está aberta no editor. O Mountly só pode exportar os bytes que recebeu e conseguiu registrar. Se o destino continuar bloqueado após um erro, salve com outro nome. A proteção contra limpeza automática pode permanecer por dez minutos após o fechamento do arquivo.
 
 ### Cópia interrompida antes do fim do arquivo

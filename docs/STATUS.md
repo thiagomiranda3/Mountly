@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC26 · Em desenvolvimento
 
+### Compilação 286
+
+**[M310 · Recuperar o documento com os atributos](RECOVERY.md#gravação-interrompida-no-editor).** Em 24 conflitos de gravação do AppKit, o texto podia ser recuperado, mas o bloqueio dos 24 arquivos de atributos continuava ativo até a ejeção. Agora o Mountly libera o arquivo de atributos já fechado da mesma sessão e tentativa de salvamento. Em **Ver pendências**, uma ação salva os dois arquivos em uma pasta nova. A associação confere os identificadores, os caminhos e o conteúdo exato sob bloqueios locais. Uma interrupção entre os dois registros mantém o resgate individual disponível. Um salvamento bem-sucedido dispensa essas gravações adicionais.
+
+Nos seis serviços de teste, conferimos 24 conflitos por rodada com a configuração padrão, com proteção de gravação, com um escritor Linux no Docker e com o Thread Sanitizer. O servidor manteve os bytes do concorrente. A exportação em conjunto, antes da ejeção, e as duas cópias individuais, depois da ejeção, corresponderam aos arquivos temporários do editor. Os dois idiomas passaram pelos cenários de cancelamento, clique repetido, nome ocupado e recuperação. Também passaram 955 testes da suíte e 61 testes selecionados com o detector de corridas.
+
 ### Compilação 285
 
 **[M138 e M311 · Verificar o volume sem acessar o servidor](BUILD.md#visibilidade-e-navegação-pelo-finder).** Uma consulta de caminho ficou presa em `stat` antes de pedir a ejeção de um volume temporário. O macOS tentava decidir se podia retirar o prefixo `/private` do caminho. No ensaio com nomes ausentes, a comparação gerava uma requisição por volume nos seis protocolos. Depois da correção, foram zero nos seis. O Mountly compara caminhos locais válidos e consulta a tabela de montagens sem esperar pelo volume. Um caminho ambíguo não autoriza uma ejeção.

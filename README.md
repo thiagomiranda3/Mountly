@@ -63,6 +63,8 @@ No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra
 
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver o motivo. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.
 
+**Se houver conflito ao salvar no editor**, mantenha a janela aberta. Em **Ver pendências**, use [**Salvar documento e atributos…**](docs/RECOVERY.md#gravação-interrompida-no-editor) quando disponível. Confira o arquivo recuperado antes de fechar o editor. A cópia local mantém os atributos brutos em um arquivo `.appledouble` separado.
+
 **Em caso de falha no envio**, clique em **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
 
 **Se o processo de cópia parar**, o destino pode estar vazio ou ter apenas parte dos dados. Na compilação 283, **Transferências** mostra quantos bytes o servidor confirmou em cada gravação recebida pelo volume de rede. O Mac pode encerrar a gravação sem informar o tamanho que pretendia copiar. Mantenha o original e [confira o destino](docs/RECOVERY.md#cópia-interrompida-antes-do-fim-do-arquivo).

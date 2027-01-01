@@ -110,7 +110,9 @@ private struct PendingList: View, Equatable {
     if let record = row.record {
       HStack {
         VStack(alignment: .leading) {
-          let label = record.packageDestination ?? record.documentDestination ?? record.path
+          let label =
+            record.packageDestination ?? record.attributesOfDocument ?? record.documentDestination
+            ?? record.path
           Text(verbatim: label).lineLimit(1).truncationMode(.middle)
             .help(Text(verbatim: label))
           Text(record.description).font(.caption).foregroundStyle(.secondary)
@@ -118,8 +120,16 @@ private struct PendingList: View, Equatable {
             Text(verbatim: String(format: L("Arquivo temporário · %@"), record.path))
               .font(.caption).lineLimit(1).truncationMode(.middle)
               .help(Text(verbatim: record.path))
-            Text(L("Salve uma cópia local e confira a versão que ficou no servidor."))
-              .font(.caption).fixedSize(horizontal: false, vertical: true)
+            if record.pairedDocument != nil {
+              Text(L("Salve o documento e o arquivo .appledouble juntos em uma nova pasta."))
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            } else if record.attributesOfDocument != nil {
+              Text(L("O arquivo .appledouble contém os atributos, sem o texto do documento."))
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            } else {
+              Text(L("Salve uma cópia local e confira a versão que ficou no servidor."))
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
           }
           if let destination = record.moveDestination {
             Text(verbatim: String(format: L("Destino proposto · %@"), destination))
@@ -151,6 +161,11 @@ private struct PendingList: View, Equatable {
           if record.packageDestination != nil {
             Button(L("Salvar pacote com anexos…")) { model.exportPackage(record, id: id) }
             Button(L("Salvar apenas o texto RTF…")) { model.export(record, id: id) }
+          } else if record.pairedDocument != nil {
+            Button(L("Salvar documento e atributos…")) { model.exportDocument(record, id: id) }
+            Button(L("Salvar apenas o documento…")) { model.export(record, id: id) }
+          } else if record.attributesOfDocument != nil {
+            Button(L("Salvar atributos…")) { model.export(record, id: id) }
           } else {
             Button(L("Salvar cópia")) { model.export(record, id: id) }
           }

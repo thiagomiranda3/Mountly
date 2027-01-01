@@ -19,9 +19,11 @@ final class FinderDocumentSave: Sendable {
   /// stage. Transfer the journal's writer lease to exactly one operation.
   final class Stage: Sendable {
     let proposed: String
+    let attempt: String?
     private let held: Mutex<Journal?>
-    init(_ journal: Journal, proposed: String) {
+    init(_ journal: Journal, proposed: String, folder: FinderSaveFolder? = nil) {
       self.proposed = proposed
+      attempt = folder?.markerName
       held = Mutex(journal)
     }
 

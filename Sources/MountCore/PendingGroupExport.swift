@@ -7,19 +7,29 @@ extension PendingUpload {
     let record: PendingUpload
     let lease: ExclusiveLease
     let stamp: CopyStamp
+    let name: String
+    let invalid: Failure
 
-    init(_ folder: URL) throws {
+    init(
+      _ folder: URL, named outputName: String? = nil,
+      invalid: Failure = FinderPackageReceipt.invalid
+    ) throws {
+      self.invalid = invalid
       try Journal.checkDirectory(folder)
       lease = try Journal.lease(folder)
       record = try PendingUpload(folder: folder)
       stamp = try CopyStamp(at: record.file.path)
+      guard let name = outputName ?? record.path.remoteName, validComponent(name) else {
+        throw invalid
+      }
+      self.name = name
       try check()
     }
     func check() throws {
       guard lease.holdsDirectory(at: record.id.path),
         try CopyStamp(at: record.file.path) == stamp,
         try PendingUpload(folder: record.id) == record
-      else { throw FinderPackageReceipt.invalid }
+      else { throw invalid }
     }
   }
 
@@ -44,15 +54,44 @@ extension PendingUpload {
     guard drafts.contains(where: { $0.record == self }),
       try FinderPackageReceipt(members: drafts.map(\.record)).state == state
     else { throw FinderPackageReceipt.invalid }
-    try write(drafts, to: target, in: folder)
+    try write(drafts, to: target, in: folder, invalid: FinderPackageReceipt.invalid)
   }
 
-  private func write(_ drafts: [Draft], to target: URL, in folder: LocalCopyFolder) throws {
+  /// Export visible, separate files in a new directory. No supplied
+  /// metadata is applied to existing files, including other drafts.
+  package func exportDocument(to target: URL, in folder: LocalCopyFolder) throws {
+    try Task.checkCancellation()
+    let invalid = FinderDocumentReceipt.invalid
+    guard let receipt = FinderDocumentReceipt(self), let destination = pairedDocument,
+      let name = destination.remoteName
+    else { throw invalid }
+    guard target.lastPathComponent.utf8.first != 46, target.pathExtension.isEmpty else {
+      throw Failure(L("Escolha uma nova pasta visível, com um nome sem extensão."))
+    }
+    let directory = id.deletingLastPathComponent()
+    try folder.requireOutside(directory.deletingLastPathComponent())
+    try folder.requireParent(of: target)
+    let names = Self.recoveredNames(for: name)
+    let document = try Draft(id, named: names.document, invalid: invalid)
+    let metadata = try Draft(
+      directory.appendingPathComponent(receipt.attributes, isDirectory: true),
+      named: names.attributes, invalid: invalid)
+    guard document.record == self, metadata.record.state == state,
+      try FinderDocumentReceipt(document: document.record, attributes: metadata.record).state
+        == state
+    else { throw invalid }
+    try FinderDocumentReceipt.requireAppleDouble(metadata.record.file)
+    try write([document, metadata], to: target, in: folder, invalid: invalid)
+  }
+
+  private func write(
+    _ drafts: [Draft], to target: URL, in folder: LocalCopyFolder, invalid: Failure
+  ) throws {
     let tree: RecoveryTreeStage
     do {
       tree = try RecoveryTreeStage(target, in: folder, output: .document)
     } catch let error as Failure where error.message == LocalVault.invalid.message {
-      throw FinderPackageReceipt.invalid
+      throw invalid
     }
     do {
       let (directory, opened) = try tree.directory("")
@@ -60,9 +99,8 @@ extension PendingUpload {
         try Task.checkCancellation()
         try draft.check()
         let record = draft.record
-        guard let name = record.path.remoteName, validComponent(name),
-          let digest = record.sealedUpload
-        else { throw FinderPackageReceipt.invalid }
+        let name = draft.name
+        guard let digest = record.sealedUpload else { throw invalid }
         let path = directory.appendingPathComponent(name, isDirectory: false)
         var written: CopyStamp?
         try ExportFile(path, in: opened).copy(
@@ -71,10 +109,10 @@ extension PendingUpload {
         // Keep the output pinned through publication. A file added to the
         // workspace by another process must never become our attachment.
         let fd = opened.handle.fileDescriptor
-        guard let written else { throw FinderPackageReceipt.invalid }
+        guard let written else { throw invalid }
         let stamp = try CopyStamp(at: name, in: fd)
         guard stamp.node == written.node, stamp.modified == written.modified else {
-          throw FinderPackageReceipt.invalid
+          throw invalid
         }
         let copy = try VaultInventory.open(name, in: opened.handle, folder: false)
         guard
@@ -83,7 +121,7 @@ extension PendingUpload {
             accepting: {
               try CopyStamp($0) == stamp
             }) == digest, try CopyStamp(at: name, in: fd) == stamp
-        else { throw FinderPackageReceipt.invalid }
+        else { throw invalid }
         try tree.record(name, name: name, in: opened, expected: .file(stamp))
       }
       let snapshot = try tree.inventory()
@@ -101,7 +139,7 @@ extension PendingUpload {
             + leftover.folder.path)
       }
       if (failure as? Failure)?.message == LocalVault.invalid.message {
-        throw FinderPackageReceipt.invalid
+        throw invalid
       }
       throw failure
     }

@@ -107,6 +107,29 @@ package struct Journal: Sendable {
     try transition(PendingUpload.documentPrefix + target, digest: nil)
   }
 
+  /// No server action, and no second journal write on successful saves.
+  /// Mark the attributes first. A crash between transactions must leave the
+  /// main entry recoverable on its own, with no promise of a complete set.
+  func pairDocument(with attributes: Journal, for profile: Profile) throws {
+    func documentRecord(_ journal: Journal) throws -> PendingUpload {
+      let record = try PendingUpload(folder: journal.folder)
+      guard record.state.hasPrefix(PendingUpload.documentPrefix),
+        record.id.deletingLastPathComponent().lastPathComponent == profile.id.uuidString,
+        record.target == journal.destination, journal.destination == profile.recoveryTarget(record.path),
+        let bytes = record.sealedUpload
+      else { throw FinderDocumentReceipt.invalid }
+      try journal.files.requireVerified(journal.file, digest: bytes)
+      try journal.files.requireOriginal("payload.plist")
+      return record
+    }
+    let first = try documentRecord(self)
+    let second = try documentRecord(attributes)
+    let receipt = try FinderDocumentReceipt(document: first, attributes: second)
+    try FinderDocumentReceipt.requireAppleDouble(attributes.file)
+    try attributes.transition(receipt.state, digest: nil, matching: second)
+    try transition(receipt.state, digest: nil, matching: first)
+  }
+
   /// The other members keep their independent export receipts. Bind
   /// this closed set to the text file in one durable SQLite transition.
   func recordPackage(_ receipt: FinderPackageReceipt) throws {
@@ -134,9 +157,12 @@ package struct Journal: Sendable {
   }
 
   // Refuse to overwrite a damaged row or roll back a newer transition.
-  private func transition(_ state: String, digest: Data?) throws {
+  private func transition(
+    _ state: String, digest: Data?, matching expected: PendingUpload? = nil
+  ) throws {
     let prior = try PendingUpload(folder: folder)
-    guard let proof = prior.proof, let target = prior.target,
+    guard expected == nil || expected == prior,
+      let proof = prior.proof, let target = prior.target,
       prior.state != "confirmed", digest == nil || prior.state == "receiving"
     else {
       throw Failure(L("Registro incompleto."))
@@ -202,6 +228,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   package var file: URL { id.appendingPathComponent("upload.data") }
   fileprivate static let documentPrefix = "document-save/"
   package var documentDestination: String? {
+    if FinderDocumentReceipt(self) != nil { return FinderDocumentSave.destination(path) }
     if FinderPackageReceipt(self) != nil { return FinderPackageSave.proposedMember(path) }
     guard state.utf8.starts(with: Self.documentPrefix.utf8), proof != nil, content?.count == 32
     else { return nil }
@@ -224,6 +251,8 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   }
   package var description: String {
     if packageDestination != nil { return L("Pacote RTFD sem confirmação · cópia do editor") }
+    if pairedDocument != nil { return L("Documento sem confirmação · com atributos do Mac") }
+    if attributesOfDocument != nil { return L("Atributos do Mac · arquivo AppleDouble") }
     if documentDestination != nil { return L("Documento sem confirmação · cópia do editor") }
     if moveDestination != nil { return L("Movimentação no S3 · cópia para conferir") }
     return switch state {

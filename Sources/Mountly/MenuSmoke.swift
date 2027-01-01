@@ -348,7 +348,7 @@
     }
     if let count = env["MOUNTLY_PENDING_TEST"].flatMap(Int.init) {
       try await PendingMeter.run(model, count: count)
-      try await PendingMeter.recoverPackage(model)
+      for document in [false, true] { try await PendingMeter.recoverGroup(model, document: document) }
       try await exerciseOfflineS3History(model)
       exit(0)
     }

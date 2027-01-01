@@ -448,6 +448,11 @@ def run_documents(remote, base, *, appkit=False):
         if appkit:
             require(exported.with_suffix(".appledouble").read_bytes() == metadata[key],
                     f"Wrong metadata exported for {name}")
+            together = base / f"Together-{remote.kind}-{key}"
+            leaf = EDITOR_CONFLICTS[key]
+            require({p.name: p.read_bytes() for p in together.iterdir()} == {
+                leaf: drafts[key], leaf + ".appledouble": metadata[key]},
+                f"Unexpected grouped recovery for {name}")
             exported = exported.with_suffix(".txt")
         require(exported.read_bytes() == drafts[key], f"Wrong copy exported for {name}")
     for temp, expected in staged.items():

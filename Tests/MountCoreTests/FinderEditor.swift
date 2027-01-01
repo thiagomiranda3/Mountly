@@ -73,6 +73,22 @@
       }
       try await mounted(p, root: root, observe: observe) { point, _ in
         try await runEditor(under: root, on: point, mode: "conflict")
+        let jobs = root.appending(path: "journal/" + p.id.uuidString)
+        let folders = try FileManager.default.contentsOfDirectory(
+          at: jobs, includingPropertiesForKeys: nil)
+        let pending = try folders.map { try PendingUpload(folder: $0) }
+        #expect(pending.compactMap(\.pairedDocument).sorted() == edits.sorted())
+        #expect(pending.compactMap(\.attributesOfDocument).sorted() == edits.sorted())
+        let folder = try await LocalCopyFolder.inspect(root)
+        for item in pending {
+          guard let name = item.pairedDocument else { continue }
+          let target = root.appending(
+            path: "Together-\(p.kind.rawValue)-\(parent(name))", directoryHint: .isDirectory)
+          try await RecoveryIO.perform(for: p.id) {
+            try item.exportDocument(to: target, in: folder)
+          }
+        }
+        print("PASS live editor recovery", p.kind.rawValue, pending.count)
       }
       print(
         "EDITOR RECEIPTS", p.kind.rawValue, started.withLock { $0.sorted() },

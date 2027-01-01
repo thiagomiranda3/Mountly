@@ -95,10 +95,37 @@ extension Manager {
     return panel
   }
 
+  @discardableResult
+  func exportDocument(
+    _ record: PendingUpload, id: UUID, choosing selection: (any MountFilePanel)? = nil
+  ) -> Task<Void, Never>? {
+    guard canReviewPending(id),
+      record.id.deletingLastPathComponent().lastPathComponent == id.uuidString,
+      let name = record.pairedDocument?.remoteName
+    else { return nil }
+    return savePending(selection ?? documentPanel(name), id: id) { url, folder in
+      try await RecoveryIO.perform(for: id) {
+        try record.exportDocument(to: url, in: folder)
+      }
+    }
+  }
+
+  func documentPanel(_ name: String) -> NSSavePanel {
+    let panel = NSSavePanel()
+    let stem = (name as NSString).deletingPathExtension.replacingOccurrences(of: ".", with: " ")
+    let suggested = L("Recuperado") + " - " + stem
+    panel.nameFieldStringValue = validComponent(suggested) ? suggested : L("Recuperado")
+    panel.message = L(
+      "Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas.")
+    return panel
+  }
+
   func export(_ record: PendingUpload, id: UUID) {
     guard canReviewPending(id) else { return }
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = (record.documentDestination ?? record.path).remoteName ?? L("Recuperado")
+    panel.nameFieldStringValue =
+      record.attributesCopyName ?? (record.documentDestination ?? record.path).remoteName
+      ?? L("Recuperado")
     if record.state == "receiving" { panel.nameFieldStringValue += ".partial" }
     savePending(panel, id: id) { [self] url, folder in
       let confirmed = try await RecoveryIO.perform(for: id) {

@@ -368,7 +368,7 @@ private let originalHash = Data(SHA256.hash(data: body))
           Issue.record("Unexpected authorization for an unclaimed document")
         } catch let rejected as FinderLocks.RefusedDocument {
           #expect(rejected.failure.status == 423)
-          #expect(rejected.file.emptyDocument == documentPath && rejected.digest == hash)
+          #expect(rejected.file.emptyDocument == documentPath && rejected.file.digest == hash)
         }
         // An immediate second MOVE must not create another blank export.
         await #expect(throws: Failure.self) {

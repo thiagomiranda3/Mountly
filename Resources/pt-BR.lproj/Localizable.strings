@@ -2001,3 +2001,14 @@
 "Salvar apenas o texto RTF…" = "Salvar apenas o texto RTF…";
 " byte no servidor · " = " byte no servidor · ";
 " bytes no servidor · " = " bytes no servidor · ";
+"Não foi possível conferir o documento e os atributos juntos. Preserve as pendências e salve os arquivos separadamente." = "Não foi possível conferir o documento e os atributos juntos. Preserve as pendências e salve os arquivos separadamente.";
+"Documento sem confirmação · com atributos do Mac" = "Documento sem confirmação · com atributos do Mac";
+"Atributos do Mac · arquivo AppleDouble" = "Atributos do Mac · arquivo AppleDouble";
+"Atributos" = "Atributos";
+"Escolha uma nova pasta visível, com um nome sem extensão." = "Escolha uma nova pasta visível, com um nome sem extensão.";
+"Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas." = "Crie uma pasta local para o documento e o arquivo .appledouble com os atributos. As duas pendências serão mantidas.";
+"Salve o documento e o arquivo .appledouble juntos em uma nova pasta." = "Salve o documento e o arquivo .appledouble juntos em uma nova pasta.";
+"O arquivo .appledouble contém os atributos, sem o texto do documento." = "O arquivo .appledouble contém os atributos, sem o texto do documento.";
+"Salvar documento e atributos…" = "Salvar documento e atributos…";
+"Salvar apenas o documento…" = "Salvar apenas o documento…";
+"Salvar atributos…" = "Salvar atributos…";

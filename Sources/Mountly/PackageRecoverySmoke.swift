@@ -5,11 +5,30 @@
   import UniformTypeIdentifiers
 
   extension PendingMeter {
-    @MainActor static func recoverPackage(_ model: Manager) async throws {
+    private static func packedAttributes(in root: URL, contents: Data) throws -> Data {
+      let original = root.appending(path: "Original.txt")
+      let packed = root.appending(path: "Attributes.data")
+      try contents.write(to: original, options: .withoutOverwriting)
+      let tags = try PropertyListSerialization.data(
+        fromPropertyList: ["Projetos\n6", "Mês\n4"], format: .binary, options: 0)
+      guard
+        tags.withUnsafeBytes({
+          setxattr(
+            original.path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, $0.count, 0,
+            XATTR_CREATE)
+        }) == 0,
+        copyfile(
+          original.path, packed.path, nil,
+          copyfile_flags_t(COPYFILE_XATTR | COPYFILE_PACK | COPYFILE_EXCL)) == 0
+      else { throw Failure("AppleDouble setup failed") }
+      return try Data(contentsOf: packed)
+    }
+
+    @MainActor static func recoverGroup(_ model: Manager, document: Bool) async throws {
       let fm = FileManager.default
       var p = Profile()
       p.kind = .demo
-      p.name = "RTFD-Test"
+      p.name = document ? "Document-Test" : "RTFD-Test"
       let id = p.id
       let pending = Journal.root.appending(path: id.uuidString)
       let root = URL.temporaryDirectory.appending(
@@ -33,17 +52,23 @@
       let source = try value.fileWrapper(
         from: NSRange(location: 0, length: value.length), documentAttributes: options)
       guard let children = source.fileWrappers else { throw Failure("Missing RTFD contents") }
-      let files = children.compactMapValues(\.regularFileContents)
-      let record = try PendingUpload.packageFixture(p, files: files)
+      let files =
+        document
+        ? [
+          "Relatório.txt": content,
+          "._Relatório.txt": try packedAttributes(in: root, contents: content),
+        ]
+        : children.compactMapValues(\.regularFileContents)
+      let record = try PendingUpload.recoveryFixture(p, files: files, document: document)
       model.refreshPending()
       await model.waitForPending()
-      guard let name = record.packageDestination, name == "Relatório.rtfd",
-        model.pendingCount(id) == 2
-      else { throw Failure("Missing RTFD journal") }
-      let setup = model.packagePanel(name)
-      guard setup.nameFieldStringValue == name, setup.allowedContentTypes == [.rtfd],
-        !setup.isVisible, !setup.message.isEmpty
-      else { throw Failure("Incorrect RTFD save panel") }
+      guard let name = document ? record.pairedDocument : record.packageDestination,
+        name == (document ? "Relatório.txt" : "Relatório.rtfd"), model.pendingCount(id) == 2
+      else { throw Failure("Missing paired journals") }
+      let setup = document ? model.documentPanel(name) : model.packagePanel(name)
+      guard setup.nameFieldStringValue == (document ? L("Recuperado") + " - Relatório" : name),
+        document || setup.allowedContentTypes == [.rtfd], !setup.isVisible, !setup.message.isEmpty
+      else { throw Failure("Incorrect save panel") }
       let before = rendered
       let view = NSHostingView(
         rootView: ScrollView {
@@ -55,15 +80,20 @@
       try await waitForRows(after: before, view: view)
       try await Task.sleep(for: .milliseconds(100))
       view.layoutSubtreeIfNeeded()
-      try savePreview(view, name: "pending-package")
-      let url = root.appending(path: name, directoryHint: .isDirectory)
+      try savePreview(view, name: document ? "pending-document" : "pending-package")
+      let url = root.appending(path: setup.nameFieldStringValue, directoryHint: .isDirectory)
+      func export(_ panel: HeldFilePanel) -> Task<Void, Never>? {
+        document
+          ? model.exportDocument(record, id: id, choosing: panel)
+          : model.exportPackage(record, id: id, choosing: panel)
+      }
       for attempt in ["cancel", "collision", "copy"] {
         let panel = HeldFilePanel()
-        guard let task = model.exportPackage(record, id: id, choosing: panel) else {
+        guard let task = export(panel) else {
           throw Failure("Package recovery not available")
         }
         try await panel.waitUntilShown()
-        guard model.exportPackage(record, id: id, choosing: HeldFilePanel()) == nil else {
+        guard export(HeldFilePanel()) == nil else {
           throw Failure("Two parallel recovery panels")
         }
         if attempt == "collision" { try content.write(to: url, options: .withoutOverwriting) }
@@ -82,6 +112,10 @@
           }
           model.alert = nil
           try fm.removeItem(at: url)
+        } else if document {
+          guard model.alert == nil, try Data(contentsOf: url.appending(path: name)) == content,
+            try Data(contentsOf: url.appending(path: name + ".appledouble")) == files["._" + name]
+          else { throw Failure(model.alert ?? "Document or attributes differ") }
         } else {
           guard model.alert == nil else { throw Failure(model.alert ?? "Package export failed") }
           let restored = try NSAttributedString(
@@ -95,7 +129,9 @@
         }
       }
       print(
-        "PASS recovery panel RTFD hidden setup, cancellation, duplicate, name conflict, text and attachment"
+        document
+          ? "PASS recovery panel document, cancellation, duplicate, name conflict, text and attributes"
+          : "PASS recovery panel RTFD hidden setup, cancellation, duplicate, name conflict, text and attachment"
       )
     }
   }
