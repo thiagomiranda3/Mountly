@@ -279,30 +279,35 @@ import Testing
   p.kind = .demo
   let storage = try Storage(Account(p))
   let meter = storage.readActivity
+  // A busy runner may take longer than the six-second display lifetime
+  // to schedule the second callback. Only the queue ordering is real here.
+  let now = ContinuousClock.now
   let old = meter.epoch
   let failure = Failure("connection", 503)
   meter.failed("previous.bin", error: failure)
-  meter.received("previous.bin", at: 0, count: 41, epoch: old)
+  meter.received("previous.bin", at: 0, count: 41, epoch: old, now: now)
   // Run the transition while this callback still owns the serial volume
   // queue, as a transport operation can during wake-up. No sleeps or races
   // against wall time. A new read can already see the new generation.
   let observed = try await storage.onBatchNameQueue { _ -> (Bool, UInt64) in
     storage.resetSession()
-    let cleared = meter.interruptions.isEmpty && meter.snapshot() == nil
+    let cleared = meter.interruptions.isEmpty && meter.snapshot(now: now) == nil
     let current = meter.epoch
     meter.failed("fresh.bin", error: failure)
-    meter.received("fresh.bin", at: 0, count: 17, epoch: current)
-    meter.received("old-reply.bin", at: 0, count: 51, epoch: old)
+    meter.received("fresh.bin", at: 0, count: 17, epoch: current, now: now)
+    meter.received("old-reply.bin", at: 0, count: 51, epoch: old, now: now)
     return (cleared, current)
   }
   // Cross the eviction barrier in the same queue.
   let remaining = try await storage.onBatchNameQueue { _ in
-    (meter.interruptions.map(\.filename), meter.snapshot()?.total.bytes)
+    (meter.interruptions.map(\.filename), meter.snapshot(now: now + .seconds(5))?.total.bytes)
   }
   #expect(observed.0)
   #expect(observed.1 != old)
   #expect(remaining.0 == ["fresh.bin"])
   #expect(remaining.1 == 17)
+  #expect(meter.snapshot(now: now + .seconds(6)) == nil)
+  #expect(meter.interruptions.map(\.filename) == ["fresh.bin"])
 }
 
 @Test func readActivityIgnoresLateDisconnectsAfterEjectEvenWithoutChangingGeneration() throws {
