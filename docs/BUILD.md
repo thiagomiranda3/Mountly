@@ -1262,7 +1262,7 @@ O caso `replace426` reproduz uma interrupção observada no GitHub ao substituir
 
 Em mais oito casos, o servidor confirma o início da listagem com `125` ou `150` e interrompe somente a conexão de dados antes do primeiro byte. Confira `reset125`, `reset150` e `twice125`. O servidor precisa observar duas consultas em cada caso. Cancelamento, mudança de sessão e inspeção direta interrompem o processo após a primeira consulta. `reserved125` e `staged150` não podem apresentar um novo envio ou publicação. `FTP_RESET_MISSING` indica que o servidor não conseguiu provocar uma das quedas.
 
-Com `MOUNTLY_INTEGRITY_ONLY=1`, procure seis linhas `EXTERNAL_WRITER`. O laboratório lê diretamente as pastas dos servidores e os objetos de teste, verifica os dois arquivos do escritor externo e inspeciona as versões anteriores nos protocolos com renomeação.
+Com `MOUNTLY_INTEGRITY_ONLY=1`, procure seis linhas `EXTERNAL_WRITER`. Cada serviço tem um caso independente. Em `integrityExternalWriter`, uma conexão nova confere o nome, o tamanho e os bytes da publicação concorrente antes de o primeiro cliente prosseguir. Se a disputa não chegar a acontecer, o teste mostra a sequência das operações e o erro de origem. Um erro de conexão anterior à disputa não conta como recusa de sobrescrita. O laboratório lê diretamente as pastas dos servidores e os objetos de teste, verifica os dois arquivos do escritor externo e inspeciona as versões anteriores nos protocolos com renomeação.
 
 O comando com `MOUNTLY_CREATE_ROUNDS=60` repete a disputa pela criação de um arquivo com oito escritores em cada uma das seis modalidades de conexão.
 

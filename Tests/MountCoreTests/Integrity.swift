@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MountCore
@@ -308,10 +309,46 @@ func integrityS3MultipartReview() async throws {
 }
 
 #if DEBUG
-  /// A separate fixture client ignores Mountly reservations and fills the
-  /// destination while the publishing client is paused after its final check.
-  @Test(.enabled(if: fixtureEnv["MOUNTLY_TEST_PORTS"] != nil))
-  func integrityExternalWriter() async throws {
+  /// The competing client must actually publish before the Mac proceeds.
+  /// Its own error is not evidence that the original writer detected a conflict.
+  private final class ExternalChange: Sendable {
+    private let events = Mutex<[String]>([])
+    func note(_ step: String) { events.withLock { $0.append(step) } }
+
+    func write(_ path: String, account: Account, from url: URL, expected: Data) throws {
+      let first = events.withLock {
+        if $0.contains("peer upload") { return false }
+        $0.append("peer upload")
+        return true
+      }
+      guard first else { throw Failure("Unexpected second publication") }
+      do {
+        try Remote(account).call(account.profile.url(path), upload: url)
+        note("peer readback")
+        // Read on a new connection, independent of both writers.
+        let reader = Remote(account)
+        guard let entry = try reader.list("").first(where: { $0.name == path }),
+          !entry.directory, entry.size == Int64(expected.count),
+          try reader.read(path, entry: entry, at: 0, count: expected.count) == expected
+        else { throw Failure("The competing fixture did not publish the expected bytes") }
+        note("peer verified")
+      } catch {
+        note("peer failed \(error)")
+        throw error
+      }
+    }
+
+    func requireVerified(_ key: String, refusal: Error) throws {
+      let steps = events.withLock { $0 }
+      guard steps.contains("peer verified") else {
+        let history = steps.joined(separator: " → ")
+        throw Failure("\(key) stopped before a verified conflict [\(history)] \(refusal)")
+      }
+    }
+  }
+
+  @Test(.enabled(if: fixtureEnv["MOUNTLY_TEST_PORTS"] != nil), .serialized, arguments: fixtureProviders)
+  func integrityExternalWriter(_ kind: Provider) async throws {
     let ports = try #require(fixtureEnv["MOUNTLY_TEST_PORTS"]).split(separator: ",").compactMap {
       Int($0)
     }
@@ -319,120 +356,125 @@ func integrityS3MultipartReview() async throws {
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? fm.removeItem(at: root) }
-    for (kind, port) in zip(fixtureProviders, ports) {
-      var p = Profile()
-      p.kind = kind
-      p.name = "External"
-      p.host = "127.0.0.1"
-      p.port = port
-      p.user = "fixture"
-      p.allowPlain = true
-      p.readOnly = false
-      p.known = try #require(fixtureEnv["MOUNTLY_TEST_HOSTS"])
-      p.root = "External-" + kind.rawValue
-      if kind == .s3 {
-        p.bucket = "mountly-test"
-        p.root = "prefix/" + p.root
+    let index = try #require(fixtureProviders.firstIndex(of: kind))
+    try #require(ports.count == fixtureProviders.count)
+    let port = ports[index]
+    var p = Profile()
+    p.kind = kind
+    p.name = "External"
+    p.host = "127.0.0.1"
+    p.port = port
+    p.user = "fixture"
+    p.allowPlain = true
+    p.readOnly = false
+    p.known = try #require(fixtureEnv["MOUNTLY_TEST_HOSTS"])
+    p.root = "External-" + kind.rawValue
+    if kind == .s3 {
+      p.bucket = "mountly-test"
+      p.root = "prefix/" + p.root
+    }
+    if p.kind.usesFTP { p.exclusiveFTPWriter = true }
+    let account = Account(p, secret: "test-only")
+    let client = try Storage(account)
+    let mine = Data("my-edit!".utf8)
+    let other = Data("external".utf8)
+    let before = Data("baseline".utf8)
+    let outside = root.appendingPathComponent("other")
+    let original = root.appendingPathComponent("before")
+    try other.write(to: outside)
+    try before.write(to: original)
+    if kind.usesRename {
+      let probe = Remote(account)
+      try probe.call(p.url("probe-source"), upload: original)
+      try probe.call(p.url("probe-target"), upload: outside)
+      let source = try #require(try probe.list("").first { $0.name == "probe-source" })
+      do {
+        if kind.usesFTP {
+          // Raw capability probe on two synthetic, disposable files only.
+          try probe.ftpCommand([
+            "RNFR /" + p.path("probe-source"), "RNTO /" + p.path("probe-target"),
+          ])
+        } else {
+          try probe.sshCommand(
+            "rename " + probe.sshArgument(source.name) + " " + probe.sshArgument("probe-target"))
+        }
+      } catch { /* Inspect the resulting bytes independently. */  }
+      let current = try await client.stat("probe-target")
+      let result = try await client.read("probe-target", entry: current, at: 0, count: 8)
+      #expect(result == before || result == other)
+      print("Occupied rename", kind, result == before ? "overwrites" : "refused")
+    }
+    for replace in [false, true] {
+      let path = replace ? "external-update" : "external-create"
+      let direct = Remote(account)
+      if replace { try direct.call(p.url(path), upload: original) }
+      client.refresh()
+      let previous = replace ? try await client.stat(path) : nil
+      let journal = try Journal(
+        profile: p, path: path, size: 8, version: previous?.etag ?? "", base: root)
+      try mine.write(to: journal.file)
+      let proof = try fileDigest(journal.file)
+      try journal.beginUpload(proof)
+      let change = ExternalChange()
+      try await client.observeWriteStages { change.note($0) }
+      try await client.interceptPublication { target in
+        guard target == path else { throw Failure("Unexpected target") }
+        try change.write(path, account: account, from: outside, expected: other)
+        if replace { Thread.sleep(forTimeInterval: 0.35) }
       }
-      if p.kind.usesFTP { p.exclusiveFTPWriter = true }
-      let account = Account(p, secret: "test-only")
-      let client = try Storage(account)
-      let mine = Data("my-edit!".utf8)
-      let other = Data("external".utf8)
-      let before = Data("baseline".utf8)
-      let outside = root.appendingPathComponent("other")
-      let original = root.appendingPathComponent("before")
-      try other.write(to: outside)
-      try before.write(to: original)
-      if kind.usesRename {
-        let probe = Remote(account)
-        try probe.call(p.url("probe-source"), upload: original)
-        try probe.call(p.url("probe-target"), upload: outside)
-        let source = try #require(try probe.list("").first { $0.name == "probe-source" })
-        do {
-          if kind.usesFTP {
-            // Raw capability probe on two synthetic, disposable files only.
-            try probe.ftpCommand([
-              "RNFR /" + p.path("probe-source"), "RNTO /" + p.path("probe-target"),
-            ])
-          } else {
-            try probe.sshCommand(
-              "rename " + probe.sshArgument(source.name) + " " + probe.sshArgument("probe-target"))
-          }
-        } catch { /* Inspect the resulting bytes independently. */  }
-        let current = try await client.stat("probe-target")
-        let result = try await client.read("probe-target", entry: current, at: 0, count: 8)
-        #expect(result == before || result == other)
-        print("Occupied rename", kind, result == before ? "overwrites" : "refused")
+      do {
+        try await client.apply(
+          .put(journal.file, previous), to: path, expected: proof, journal: journal)
+        Issue.record("Published over an external writer on \(kind)")
+      } catch {
+        try journal.record("unconfirmed")
+        let receipt = try PendingUpload(folder: journal.folder)
+        try #require(try receipt.hasVerifiedPayload(), "Unconfirmed local payload changed")
+        try change.requireVerified("\(kind) \(path)", refusal: error)
       }
-      for replace in [false, true] {
-        let path = replace ? "external-update" : "external-create"
-        let direct = Remote(account)
-        if replace { try direct.call(p.url(path), upload: original) }
-        client.refresh()
-        let previous = replace ? try await client.stat(path) : nil
-        let journal = try Journal(
-          profile: p, path: path, size: 8, version: previous?.etag ?? "", base: root)
-        try mine.write(to: journal.file)
-        let proof = try fileDigest(journal.file)
-        try journal.beginUpload(proof)
-        try await client.interceptPublication { target in
-          guard target == path else { throw Failure("Unexpected target") }
-          let peer = Remote(account)
-          try peer.call(account.profile.url(path), upload: outside)
-          if replace { Thread.sleep(forTimeInterval: 0.35) }
-        }
-        do {
-          try await client.apply(
-            .put(journal.file, previous), to: path, expected: proof, journal: journal)
-          Issue.record("Published over an external writer on \(kind)")
-        } catch {
-          try journal.record("unconfirmed")
-        }
-        client.refresh()
-        let entry = try await client.stat(path)
-        let current = try await client.read(path, entry: entry, at: 0, count: 8)
-        #expect(current == other, "external writer on \(kind)")
-        let saved = try PendingUpload(folder: journal.folder)
-        #expect(try saved.hasVerifiedPayload())
-        if replace, let backup = saved.locations?.backup {
-          let item = try await client.stat(backup)
-          #expect(try await client.read(backup, entry: item, at: 0, count: 8) == before)
-        }
-        print("External write", kind, path, current == other ? "preserved" : "lost")
+      client.refresh()
+      let entry = try await client.stat(path)
+      let current = try await client.read(path, entry: entry, at: 0, count: 8)
+      #expect(current == other, "external writer on \(kind)")
+      let saved = try PendingUpload(folder: journal.folder)
+      #expect(try saved.hasVerifiedPayload())
+      if replace, let backup = saved.locations?.backup {
+        let item = try await client.stat(backup)
+        #expect(try await client.read(backup, entry: item, at: 0, count: 8) == before)
       }
-      if kind != .s3 {
-        // The only object named like our backup has been replaced with
-        // unrelated bytes of exactly the same length. Never restore it.
-        let path = "tampered-backup"
-        try Remote(account).call(p.url(path), upload: original)
-        client.refresh()
-        let prior = try await client.stat(path)
-        let journal = try Journal(profile: p, path: path, size: 8, version: prior.etag, base: root)
-        try mine.write(to: journal.file)
-        let proof = try fileDigest(journal.file)
-        try journal.beginUpload(proof)
-        try await client.interceptPublication { _ in
-          let record = try PendingUpload(folder: journal.folder)
-          guard let backup = record.locations?.backup else {
-            throw Failure("Missing backup location")
-          }
-          try Remote(account).call(account.profile.url(backup), upload: outside)
-          throw Failure("Interrupted publication")
+      print("External write", kind, path, current == other ? "preserved" : "lost")
+    }
+    if kind != .s3 {
+      // The only object named like our backup has been replaced with
+      // unrelated bytes of exactly the same length. Never restore it.
+      let path = "tampered-backup"
+      try Remote(account).call(p.url(path), upload: original)
+      client.refresh()
+      let prior = try await client.stat(path)
+      let journal = try Journal(profile: p, path: path, size: 8, version: prior.etag, base: root)
+      try mine.write(to: journal.file)
+      let proof = try fileDigest(journal.file)
+      try journal.beginUpload(proof)
+      try await client.interceptPublication { _ in
+        let record = try PendingUpload(folder: journal.folder)
+        guard let backup = record.locations?.backup else {
+          throw Failure("Missing backup location")
         }
-        await #expect(throws: Failure.self) {
-          try await client.apply(
-            .put(journal.file, prior), to: path, expected: proof, journal: journal)
-        }
-        client.refresh()
-        let pending = try PendingUpload(folder: journal.folder)
-        let backup = try #require(pending.locations?.backup)
-        let content = try await client.stat(backup)
-        #expect(try await client.read(backup, entry: content, at: 0, count: 8) == other)
-        #expect(try await client.list("").allSatisfy { $0.name != path })
-        #expect(try pending.hasVerifiedPayload())
-        print("PASS changed backup retained without rollback", kind)
+        try Remote(account).call(account.profile.url(backup), upload: outside)
+        throw Failure("Interrupted publication")
       }
+      await #expect(throws: Failure.self) {
+        try await client.apply(
+          .put(journal.file, prior), to: path, expected: proof, journal: journal)
+      }
+      client.refresh()
+      let pending = try PendingUpload(folder: journal.folder)
+      let backup = try #require(pending.locations?.backup)
+      let content = try await client.stat(backup)
+      #expect(try await client.read(backup, entry: content, at: 0, count: 8) == other)
+      #expect(try await client.list("").allSatisfy { $0.name != path })
+      #expect(try pending.hasVerifiedPayload())
+      print("PASS changed backup retained without rollback", kind)
     }
   }
 #endif
