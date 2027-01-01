@@ -40,7 +40,7 @@ struct FinderReadProofs {
     case prefix(Int64, SHA256)
     case complete
     case incomplete
-    case interrupted
+    case interrupted(sentThrough: Int64)
     case conflict
 
     var collecting: Bool {
@@ -210,6 +210,14 @@ struct FinderReadProofs {
           hash: hash)
       }
       switch prior.state {
+      case .interrupted(let end)
+      where editing && range.lowerBound > 0 && range.lowerBound <= end
+        && !range.isEmpty && range.upperBound == entry.size && read.checking.isEmpty:
+        // WebDAVFS can ask for the uncached suffix before reopening a
+        // freshly extracted file for chmod. Retain only the interruption.
+        // Bytes sent to the socket do not prove the cached prefix, and
+        // this range can never complete a receipt or authorize a save.
+        return nil
       case .pending, .conflict:
         read.state = .conflict
         return nil
@@ -249,7 +257,9 @@ struct FinderReadProofs {
     guard case .pending(let id, _) = read.state, id == reader.id else { return }
     read.touched = now
     guard success, reader.next == reader.end else {
-      read.state = !success && reader.end == read.size ? .interrupted : .incomplete
+      read.state =
+        !success && reader.end == read.size && reader.next >= 0
+        ? .interrupted(sentThrough: reader.next) : .incomplete
       return
     }
     if reader.next < read.size {

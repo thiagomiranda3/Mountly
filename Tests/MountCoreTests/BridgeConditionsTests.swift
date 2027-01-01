@@ -255,6 +255,25 @@ extension NetworkVolume {
   }
 
   #if DEBUG
+    /// End the native transfer with only a known prefix in the client's
+    /// cache, without acknowledging how far the server wrote to its socket.
+    func readPrefixAndClose(_ name: String, bytes: Data, count: Int) async throws {
+      let received = try await withSocket { io, port in
+        let request = [
+          "GET \(root.appendingPathComponent(name).path) HTTP/1.1",
+          "Host: 127.0.0.1:\(port)", "Authorization: \(authorization)",
+          "User-Agent: WebDAVFS/3.0.0", "Connection: close", "", "",
+        ]
+        try await io.send(Data(request.joined(separator: "\r\n").utf8))
+        let head = try await io.headers()
+        try #require(head.target == "200" && head.fields["content-length"] == String(bytes.count))
+        while io.buffer.count < count { try await io.receive() }
+        try #require(io.buffer.prefix(count) == bytes.prefix(count))
+        return io.buffer.count
+      }
+      try #require(received < bytes.count)
+    }
+
     /// Keep the HEAD and cancelled GET on the same socket. A URLSession
     /// may schedule its GET on a new connection even after a keep-alive.
     func closePendingRead(_ name: String, when pending: () async throws -> Void) async throws {

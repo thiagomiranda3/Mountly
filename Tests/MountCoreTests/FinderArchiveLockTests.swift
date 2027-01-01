@@ -29,6 +29,57 @@ import Testing
   #expect(try storage.reviewed(path, entry: entry, session: 42) != nil)
 }
 
+@Test(arguments: [524_288, 786_432, 1_048_576], [147_456, 212_992, 278_528, 327_680])
+func archiveSuffixBeforeChmodIsNotAReadReceipt(delivered: Int, offset: Int) throws {
+  let entry = Entry(name: "Amostra.bin", size: (2 << 20) + 23, etag: "new")
+  let path = "Extract/" + entry.name
+  let file = FinderLocks.File(
+    path: path, entry: entry, digest: Data(repeating: 7, count: 32),
+    session: 42, initial: false, origin: .written, extractedAt: .now)
+  let storage = FinderVersions(editing: true)
+  var whole = try #require(storage.beginRead(path, entry, range: 0..<entry.size, session: 42))
+  whole.received(Data(repeating: 3, count: delivered))
+  storage.endRead(whole, success: false)
+  try #require(storage.interrupted(path, file: file))
+  // A suffix from the Mac's file cache can overlap bytes already sent
+  // to the socket. The cache boundary is not a confirmed prefix.
+  let request = storage.beginRead(path, entry, range: Int64(offset)..<entry.size, session: 42)
+  #expect(request == nil)
+  #expect(storage.interrupted(path, file: file))
+  #expect(throws: Failure.self) { try storage.reviewed(path, entry: entry, session: 42) }
+  #expect(throws: Failure.self) { try storage.take(path, ifMatch: nil, session: 42) }
+}
+
+@Test(arguments: ["gap", "middle", "version", "date", "session", "name", "size", "overlap"])
+func onlyTheSameInterruptedArchiveCanKeepASuffix(_ mismatch: String) throws {
+  let path = "Extract/File"
+  let time = Date(timeIntervalSince1970: 100)
+  let entry = Entry(name: "File", size: 8, modified: time, etag: "first")
+  let file = FinderLocks.File(
+    path: path, entry: entry, digest: Data(repeating: 7, count: 32),
+    session: 42, initial: false, origin: .written, extractedAt: .now)
+  let owner = FinderVersions(editing: true)
+  var read = try #require(owner.beginRead(path, entry, range: 0..<8, session: 42))
+  read.received(Data(repeating: 2, count: 4))
+  if mismatch == "overlap" {
+    let again = owner.beginRead(path, entry, range: 0..<8, session: 42)
+    #expect(again == nil)
+  }
+  owner.endRead(read, success: false)
+  let resumed = Entry(
+    name: mismatch == "name" ? "Peer" : "File", size: mismatch == "size" ? 9 : 8,
+    modified: time.addingTimeInterval(mismatch == "date" ? 1 : 0),
+    etag: mismatch == "version" ? "peer" : "first")
+  let start: Int64 = mismatch == "gap" ? 5 : 2
+  let end: Int64 = mismatch == "middle" ? 6 : resumed.size
+  let piece = owner.beginRead(
+    path, resumed, range: start..<end, session: mismatch == "session" ? 43 : 42)
+  #expect(piece == nil)
+  #expect(!owner.interrupted(path, file: file))
+  #expect(throws: Failure.self) { try owner.reviewed(path, entry: entry, session: 42) }
+  #expect(throws: Failure.self) { try owner.take(path, ifMatch: nil, session: 42) }
+}
+
 @Test(arguments: ["metadata", "put", "wrong-token", "old", "ordinary", "other-folder", "opened"])
 func archiveReopenCannotModifyOrRetireThePublishedFile(_ test: String) async throws {
   let locks = FinderLocks()

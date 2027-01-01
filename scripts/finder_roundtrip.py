@@ -20,7 +20,7 @@ DOCUMENT_TESTS = (
     "document-tags", "document-tag-conflict", "package", "package-race",
 )
 ROUNDTRIPS = (
-    "archive", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
+    "archive", "archive-suffix", "attachments", "interrupted-copy", "occupied", "actions", "copy", "return", "rename", "race", "companions", "conflict",
     "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
@@ -585,6 +585,8 @@ def verify(scope, entries, expected, *, placeholders=False):
             check(len(archives) == 2 and set(retained) == archives | {""}
                   and sorted(retained[folder] for folder in archives) == [1, 2] and retained[""] == 2,
                   f"{scope} unexpected retained folder contents {retained}")
+    elif placeholders == "archive-suffix":
+        check(retained == {"Extract": 1}, f"{scope} unexpected extraction reservations {retained}")
     elif placeholders == "document-tag-conflict":
         reservations = {} if scope == "S3" else {name: 1 for name in ATTRIBUTE_CASES}
         check(retained == reservations, f"{scope} metadata conflict reservations {retained}")
@@ -787,6 +789,8 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "archive-suffix":
+            seed = {"Extract/": b""}
         elif mode == "archive":
             _, seed = sources_for_archive()
         elif mode == "attachments":
@@ -857,6 +861,11 @@ def run(base, root, store, env):
                 verify("Mac from " + kind, observed_disk(target / f"Download-{kind}"), selection(kind))
             except RuntimeError as exc:
                 errors.append(str(exc))
+        elif mode == "archive-suffix":
+            expected = {"Extract/": b"", "Extract/Amostra.bin": bytes(range(256)) * 16384 + b"!"}
+            recovered = target / (kind + "-recovered.bin")
+            if not recovered.is_file() or recovered.read_bytes() != b"unsaved edit":
+                errors.append(f"{kind} failed to recover the rejected write")
         elif mode == "archive":
             try:
                 verify_archive(kind, target, observed_server(root, store, kind),
@@ -1064,14 +1073,18 @@ def run(base, root, store, env):
             if mode == "visibility" and kind == "S3":
                 expected["Stalled/Check.txt"] = b"held"
         try:
-            reservations = mode in ("attachments", "actions", "return", "rename", "race", "copy", "companions") and kind != "S3"
+            reservations = kind != "S3" and mode in (
+                "archive-suffix", "attachments", "actions", "return", "rename", "race", "copy", "companions",
+            )
             verify(kind, observed_server(root, store, kind), expected,
                    placeholders=mode if mode in ("document", "document-empty") or replace or reservations else None)
         except RuntimeError as exc:
             errors.append(str(exc))
     check(not errors, "\n".join(errors))
     result.check_returncode()
-    if mode == "package-race":
+    if mode == "archive-suffix":
+        print("PASS Finder archive-suffix", len(DIRECT), "providers, original and recovered edit")
+    elif mode == "package-race":
         print("PASS Finder package-race", len(DIRECT) - 1, "providers, S3 untouched")
     else:
         print("PASS Finder", mode, len(DIRECT), "providers, all bytes and empty folders after eject")

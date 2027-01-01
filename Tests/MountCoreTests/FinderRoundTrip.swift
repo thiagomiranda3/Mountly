@@ -226,6 +226,10 @@
     let lab = try FinderRoundTrip(env)
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "archive": try await lab.exerciseArchive()
+    case "archive-suffix":
+      for kind in fixtureProviders {
+        try await lab.resumeExtraction(kind)
+      }
     case "attachments": try await lab.exerciseAttachments()
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
