@@ -257,8 +257,10 @@ extension NetworkVolume {
   #if DEBUG
     /// End the native transfer with only a known prefix in the client's
     /// cache, without acknowledging how far the server wrote to its socket.
-    func readPrefixAndClose(_ name: String, bytes: Data, count: Int) async throws {
-      let received = try await withSocket { io, port in
+    func readPrefixAndClose(
+      _ name: String, bytes: Data, count: Int, whileOpen: () async throws -> Void = {}
+    ) async throws {
+      _ = try await withSocket { io, port in
         let request = [
           "GET \(root.appendingPathComponent(name).path) HTTP/1.1",
           "Host: 127.0.0.1:\(port)", "Authorization: \(authorization)",
@@ -269,9 +271,10 @@ extension NetworkVolume {
         try #require(head.target == "200" && head.fields["content-length"] == String(bytes.count))
         while io.buffer.count < count { try await io.receive() }
         try #require(io.buffer.prefix(count) == bytes.prefix(count))
+        try #require(io.buffer.count < bytes.count)
+        try await whileOpen()
         return io.buffer.count
       }
-      try #require(received < bytes.count)
     }
 
     /// Keep the HEAD and cancelled GET on the same socket. A URLSession

@@ -1815,7 +1815,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive MOUNTLY
   MOUNTLY_FINDER_DAV_QUOTED=1 .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O `ditto` lê uma pasta de um disco HFSX, escreve o ZIP no volume de rede e o extrai ali. Depois da ejeção, uma nova imagem abre o ZIP e copia a árvore extraída de volta ao Mac. Os ensaios com e sem proteção usam respectivamente o catálogo paginado e o comum no retorno. O verificador abre o ZIP diretamente no servidor, confere o CRC e compara cada arquivo, a pasta vazia, acentos, símbolos e o item oculto. Com proteção, a recusa de limpeza deve preservar os registros auxiliares de `__MACOSX` com os bytes exatos do arquivo compactado.
+O `ditto` lê uma pasta de um disco HFSX, escreve o ZIP no volume de rede e o extrai ali. O ensaio confere a saída de erro de cada execução do `ditto`, que pode terminar com código zero mesmo quando não consegue aplicar as permissões. Depois da ejeção, uma nova imagem abre o ZIP e copia a árvore extraída de volta ao Mac. Os ensaios com e sem proteção usam respectivamente o catálogo paginado e o comum no retorno. O verificador abre o ZIP diretamente no servidor, confere o CRC e compara cada arquivo, a pasta vazia, acentos, símbolos e o item oculto. Com proteção, a recusa de limpeza deve preservar os registros auxiliares de `__MACOSX` com os bytes exatos do arquivo compactado.
 
 Para reproduzir o pedido do fim de um arquivo antes de o macOS reabri-lo para aplicar as permissões, use o teste abaixo. O cliente fala com o serviço local de um volume de teste sem precisar montá-lo.
 
@@ -1824,7 +1824,7 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive-suffix 
   .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-O cliente publica o arquivo temporário, renomeia, encerra uma leitura após os 144 KiB iniciais e pede o restante antes de solicitar outro bloqueio. A resposta precisa conter exatamente os bytes solicitados. O bloqueio deve permitir só os metadados. A tentativa de trocar o conteúdo tem de retornar HTTP 412 e deixar uma cópia local verificável. O ensaio também recusa a remoção do original. O verificador externo compara os bytes do servidor e da edição recuperada.
+Em cada protocolo, o cliente publica um arquivo temporário de 4.194.305 bytes e renomeia na mesma pasta. Em `Extract`, fecha a conexão após os primeiros 144 KiB e pede o restante antes de solicitar outro bloqueio. A resposta precisa conter exatamente os bytes solicitados. Em `Pending`, mantém a conexão de leitura aberta e pede o novo bloqueio por outra conexão. Em ambos os casos o bloqueio deve permitir só os metadados. A tentativa de trocar o conteúdo tem de retornar HTTP 412 e deixar uma cópia local verificável. O ensaio também recusa a remoção do original. O verificador externo compara os bytes do servidor e da edição recuperada.
 
 O ensaio usa as chamadas normais de arquivo de outro processo. As janelas do Utilitário de Compressão e uma operação física de arrastar continuam no roteiro interativo.
 

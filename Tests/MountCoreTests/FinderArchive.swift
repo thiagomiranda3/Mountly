@@ -7,15 +7,27 @@
   extension FinderRoundTrip {
     /// A separate process reads the mounted disk. It has no access to
     /// Mountly internals or the expected content on the fixture server.
-    private static func ditto(_ args: [String]) async throws {
+    private func ditto(_ args: [String]) async throws {
+      // ditto can exit zero after a failed chmod. Capture stderr in an
+      // unlinked file so diagnostics cannot block extraction on a full pipe.
+      let path = root.appending(component: "ditto-" + UUID().uuidString).path
+      let fd = Darwin.open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+      try #require(fd >= 0)
+      let log = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      defer { try? log.close() }
+      try #require(unlink(path) == 0)
       let status: Int32 = try await withCheckedThrowingContinuation { finished in
         let child = Process()
         child.executableURL = URL(filePath: "/usr/bin/ditto")
         child.arguments = args
+        child.standardError = log
         child.terminationHandler = { finished.resume(returning: $0.terminationStatus) }
         do { try child.run() } catch { finished.resume(throwing: error) }
       }
-      try #require(status == 0, "ditto \(args[0])")
+      try log.seek(toOffset: 0)
+      let output = try log.read(upToCount: 2048) ?? Data()
+      let detail = String(decoding: output, as: UTF8.self)
+      try #require(status == 0 && output.isEmpty, "ditto \(args[0]) (\(status)) \(detail)")
     }
 
     private func archiveSource(
@@ -67,12 +79,12 @@
           let archive = destination.appending(path: zip)
           try await archiveSource(kind) { point, bridge in
             let path = try await bridge.finderPath("Álbum")
-            try await Self.ditto([
+            try await ditto([
               "-c", "-k", "--sequesterRsrc", "--keepParent", point.appending(path: path).path,
               archive.path,
             ])
           }
-          try await Self.ditto([
+          try await ditto([
             "-x", "-k", archive.path, destination.appending(path: "Extract").path,
           ])
         }
@@ -81,7 +93,7 @@
         // the archive utility's earlier open handles.
         try await archiveSource(kind, paged: out.protectFinderDeletes == true) { point, bridge in
           let path = try await bridge.finderPath(zip)
-          try await Self.ditto(["-x", "-k", point.appending(path: path).path, result.path])
+          try await ditto(["-x", "-k", point.appending(path: path).path, result.path])
           let folder = try await bridge.finderPath("Extract/Álbum")
           try FileManager.default.copyItem(
             at: point.appending(path: folder), to: result.appending(path: "Returned"))

@@ -47,9 +47,9 @@ final class FinderVersions: @unchecked Sendable {
       412)
   }
 
-  func interrupted(_ path: String, file: FinderLocks.File) -> Bool {
+  func archiveRead(_ path: String, file: FinderLocks.File) -> FinderReadProofs.ArchiveRead? {
     let key = contentKey(path)
-    return lock.withLock { proofs.interrupted(key, entry: file.entry, session: file.session) }
+    return lock.withLock { proofs.archiveRead(key, entry: file.entry, session: file.session) }
   }
 
   func reviewed(_ path: String, entry: Entry?, session: UInt64) throws -> FinderDelivery? {

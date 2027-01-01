@@ -67,7 +67,7 @@ struct FinderReadProofs {
   }
 
   private enum State {
-    case pending(UInt64, coversFile: Bool)
+    case pending(UInt64, coversFile: Bool, fromStart: Bool)
     case prefix(Int64, SHA256)
     case complete
     case incomplete
@@ -81,7 +81,7 @@ struct FinderReadProofs {
 
     var acceptsReplay: Bool {
       switch self {
-      case .pending(_, true), .complete: return true
+      case .pending(_, true, _), .complete: return true
       default: return false
       }
     }
@@ -281,7 +281,8 @@ struct FinderReadProofs {
       return nil
     }
     serial &+= 1
-    read.state = .pending(serial, coversFile: range.upperBound == entry.size)
+    read.state = .pending(
+      serial, coversFile: range.upperBound == entry.size, fromStart: range.lowerBound == 0)
     return Reader(replay: nil, key: key, id: serial, end: range.upperBound, next: start, hash: hash)
   }
 
@@ -308,7 +309,7 @@ struct FinderReadProofs {
       read.record(range, digest: Data(reader.hash.finalize()), budget: budget)
       return
     }
-    guard case .pending(let id, _) = read.state, id == reader.id else { return }
+    guard case .pending(let id, _, _) = read.state, id == reader.id else { return }
     read.touched = now
     guard success, reader.next == reader.end else {
       guard !success, reader.end == read.size, reader.next >= 0 else {
@@ -365,14 +366,24 @@ struct FinderReadProofs {
     return delivery(of: read, digest: digest)
   }
 
-  /// An interrupted full GET can explain a metadata reopen by ditto.
-  /// The interruption alone cannot authorize a write or removal.
-  func interrupted(_ key: Key, entry: Entry, session: UInt64) -> Bool {
-    guard let read = reads[key], case .interrupted = read.state, read.session == session,
-      read.checking.isEmpty, !entry.directory, entry.size > 0, read.identity == Identity(entry),
+  enum ArchiveRead { case receiving, interrupted }
+
+  /// ditto can reopen a freshly extracted file for chmod while WebDAVFS
+  /// is still discarding the full response on another connection. This
+  /// signal is only for restricting a lock. It cannot approve a mutation
+  /// and does not finish, remove or replace the outstanding reader.
+  func archiveRead(_ key: Key, entry: Entry, session: UInt64) -> ArchiveRead? {
+    guard let read = reads[key], read.session == session, read.checking.isEmpty,
+      !entry.directory, entry.size > 0, read.identity == Identity(entry),
       read.version == SHA256.hash(data: Data(entry.etag.utf8))
-    else { return false }
-    return true
+    else { return nil }
+    switch read.state {
+    case .interrupted: return .interrupted
+    case .pending(_, true, true)
+    where read.digest == nil && read.ranges.isEmpty && read.blocks.isEmpty:
+      return .receiving
+    default: return nil
+    }
   }
 
   /// Only bytes delivered to this Mac can authorize replacing a document.

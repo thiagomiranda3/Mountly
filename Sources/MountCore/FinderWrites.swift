@@ -71,7 +71,7 @@ struct FinderWrites: Sendable {
       do {
         if let expected {
           try await expected.verify(on: storage)
-          if expected.extractedAt != nil, versions?.interrupted(path, file: expected) == true {
+          if expected.extractedAt != nil, versions?.archiveRead(path, file: expected) != nil {
             try await locks.restrictToMetadata(path, token: token)
           } else {
             try await requireRead(path, file: expected)

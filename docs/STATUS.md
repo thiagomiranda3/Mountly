@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC32 · Em desenvolvimento
 
+### Compilação 304
+
+**[M311 · Reabrir um arquivo recém-extraído](BUILD.md#zip-entre-volumes-do-finder).** O macOS pode tentar aplicar permissões antes de encerrar a leitura do arquivo que acabou de extrair. A investigação da falha do FTP registrou essa ordem no WebDAV. Antes da correção, manter o GET aberto e pedir o bloqueio por outra conexão também reproduziu a recusa no SFTP.
+
+A ponte pode conceder um bloqueio limitado aos metadados durante essa leitura. Ele exige um arquivo criado nesta extração, renomeado na mesma pasta há menos de um minuto, com sessão, versão, nome, tamanho e data compatíveis. Uma faixa isolada, leituras simultâneas do mesmo arquivo ou uma versão diferente não permitem essa exceção. O bloqueio não confirma a leitura nem autoriza gravar, mover ou apagar. Não há espera artificial ou nova transferência para concluir o pedido.
+
+Nos seis protocolos, o laboratório pediu o bloqueio com a leitura em curso e depois de interromper o pedido e solicitar apenas o final. Nos doze cenários, o Mountly recusou a gravação com HTTP 412, preservou o original e permitiu recuperar a edição. O Thread Sanitizer acompanhou esses cenários e 25 testes selecionados. A suíte completa passou com 1.013 testes. Na extração real com e sem proteção, o `ditto` terminou sem avisos e conferimos o CRC e o conteúdo após a remontagem nos seis serviços.
+
 ### Compilação 303
 
 **[M311 · Repetir a cópia enquanto outro cliente grava](BUILD.md#atalhos-em-uma-janela-do-finder).** No Finder, o ensaio interrompeu o processo de cópia antes do primeiro byte e depois de 131.073 bytes. Parar preservou o destino vazio. Manter Ambos criou o segundo arquivo de 3.145.733 bytes. Substituir recuperou a cópia completa e guardou os 131.073 bytes anteriores na lixeira protegida. Enquanto o Finder perguntava sobre o terceiro arquivo, o segundo cliente publicou outra versão. O Finder mostrou o erro `-50` ao tentar substituir. Após a ejeção, o histórico do MinIO continha as três versões esperadas, sem marcador de exclusão desse arquivo.
@@ -34,7 +42,7 @@ Passaram 1.006 testes Swift e os 21 casos selecionados com Thread Sanitizer. A p
 
 ## RC30 · Substituída durante a validação
 
-A verificação da extração de ZIP no FTP registrou um erro de `chmod` do `ditto` e um aviso de conflito no Mountly. A verificação de CRC, as pastas, os arquivos e os bytes conferiram nos seis servidores. O erro de reabertura ainda exige investigação.
+A verificação da extração de ZIP no FTP registrou um erro de `chmod` do `ditto` e um aviso de conflito no Mountly. A verificação de CRC, as pastas, os arquivos e os bytes conferiram nos seis servidores. A [compilação 304](#compilação-304) trata a reabertura durante a leitura.
 
 ### Compilação 301
 

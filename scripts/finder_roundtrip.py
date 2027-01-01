@@ -589,7 +589,7 @@ def verify(scope, entries, expected, *, placeholders=False):
                   and sorted(retained[folder] for folder in archives) == [1, 2] and retained[""] == 2,
                   f"{scope} unexpected retained folder contents {retained}")
     elif placeholders == "archive-suffix":
-        check(retained == {"Extract": 1}, f"{scope} unexpected extraction reservations {retained}")
+        check(retained == {"Extract": 1, "Pending": 1}, f"{scope} unexpected extraction reservations {retained}")
     elif placeholders == "document-tag-conflict":
         reservations = {} if scope == "S3" else {name: 1 for name in ATTRIBUTE_CASES}
         check(retained == reservations, f"{scope} metadata conflict reservations {retained}")
@@ -1071,7 +1071,7 @@ def run(base, root, store, env):
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
         elif mode == "archive-suffix":
-            seed = {"Extract/": b""}
+            seed = {"Extract/": b"", "Pending/": b""}
         elif mode == "archive":
             _, seed = sources_for_archive()
         elif mode == "attachments":
@@ -1143,10 +1143,13 @@ def run(base, root, store, env):
             except RuntimeError as exc:
                 errors.append(str(exc))
         elif mode == "archive-suffix":
-            expected = {"Extract/": b"", "Extract/Amostra.bin": bytes(range(256)) * 16384 + b"!"}
-            recovered = target / (kind + "-recovered.bin")
-            if not recovered.is_file() or recovered.read_bytes() != b"unsaved edit":
-                errors.append(f"{kind} failed to recover the rejected write")
+            expected = {}
+            for folder in ("Extract", "Pending"):
+                expected[folder + "/"] = b""
+                expected[folder + "/Amostra.bin"] = bytes(range(256)) * 16384 + b"!"
+                recovered = target / f"{kind}-{folder}-recovered.bin"
+                if not recovered.is_file() or recovered.read_bytes() != b"unsaved edit":
+                    errors.append(f"{kind} {folder} failed to recover the rejected write")
         elif mode == "archive":
             try:
                 verify_archive(kind, target, observed_server(root, store, kind),

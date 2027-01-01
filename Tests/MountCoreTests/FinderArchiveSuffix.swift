@@ -7,15 +7,16 @@
   extension FinderRoundTrip {
     /// WebDAVFS may discard the first connection during extraction and
     /// request the end of the file again. Exercise the suffix before LOCK.
-    func resumeExtraction(_ kind: Provider) async throws {
+    func resumeExtraction(_ kind: Provider, inFlight: Bool) async throws {
       let p = try profile(kind, hidden: true, writable: true)
       let logs = root.appending(path: "journal")
       let storage = try Storage(Account(p, secret: "test-only"))
       let client = try await NetworkVolume(storage, logs: logs)
       defer { client.stop() }
       let native = ["User-Agent": "WebDAVFS/3.0.0"]
-      let temp = "Extract/.BC.T_test01"
-      let path = "Extract/Amostra.bin"
+      let folder = inFlight ? "Pending" : "Extract"
+      let temp = folder + "/.BC.T_test01"
+      let path = folder + "/Amostra.bin"
       var data = Data()
       let part = Data((0..<256).map { UInt8($0) })
       for _ in 0..<16_384 { data.append(part) }
@@ -38,16 +39,34 @@
       let reading = try await client.call("LOCK", path, native)
       let token = try #require(reading["Lock-Token"])
       let count = 147_456
-      try await client.readPrefixAndClose(path, bytes: data, count: count)
-      let done = try await client.call("UNLOCK", path, ["Lock-Token": token])
-      try #require(done.status == 204)
-      var headers = native
-      headers["Range"] = "bytes=\(count)-"
-      let resumed = try await client.call("GET", path, headers)
-      try #require(resumed.status == 206 && resumed.data == data.dropFirst(count))
-      let reopen = try await client.call("LOCK", path, native)
-      try #require(reopen.status == 200, "\(kind.rawValue) rejected a metadata reopen")
-      let second = try #require(reopen["Lock-Token"])
+      func reopen() async throws -> String {
+        let opened = try await client.call("LOCK", path, native)
+        try #require(opened.status == 200, "\(kind.rawValue) rejected a metadata reopen \(folder)")
+        return try #require(opened["Lock-Token"])
+      }
+      func closeRead() async throws {
+        let done = try await client.call("UNLOCK", path, ["Lock-Token": token])
+        try #require(done.status == 204)
+      }
+      let second: String
+      if inFlight {
+        // WebDAVFS may unlock and immediately reopen to apply chmod
+        // over another connection before the first GET is retired.
+        var early: String?
+        try await client.readPrefixAndClose(path, bytes: data, count: count) {
+          try await closeRead()
+          early = try await reopen()
+        }
+        second = try #require(early)
+      } else {
+        try await client.readPrefixAndClose(path, bytes: data, count: count)
+        try await closeRead()
+        var headers = native
+        headers["Range"] = "bytes=\(count)-"
+        let resumed = try await client.call("GET", path, headers)
+        try #require(resumed.status == 206 && resumed.data == data.dropFirst(count))
+        second = try await reopen()
+      }
       // A metadata-only lock rejects a PUT and preserves the local edit.
       locked["If"] = "(" + second + ")"
       let change = Data("unsaved edit".utf8)
@@ -61,11 +80,11 @@
         at: logs.appending(path: p.id.uuidString), includingPropertiesForKeys: nil)
       try #require(entries.count == 1)
       let pending = try PendingUpload(folder: entries[0])
-      let saved = root.appending(path: kind.rawValue + "-recovered.bin")
+      let saved = root.appending(path: kind.rawValue + "-" + folder + "-recovered.bin")
       let verified = try pending.export(to: saved, in: await LocalCopyFolder.inspect(root))
       try #require(verified)
       try #require(Data(contentsOf: saved) == change)
-      print("PASS archive suffix, metadata-only lock and recovered edit", kind.rawValue)
+      print("PASS archive metadata-only lock and recovered edit", kind.rawValue, folder)
     }
   }
 #endif
