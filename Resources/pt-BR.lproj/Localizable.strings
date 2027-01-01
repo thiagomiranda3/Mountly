@@ -1992,3 +1992,10 @@
 "Os atributos não foram encontrados na origem. Confira se há uma versão anterior." = "Os atributos não foram encontrados na origem. Confira se há uma versão anterior.";
 "Não foi possível salvar o pacote com segurança. Salve uma cópia no Mac antes de fechar o documento." = "Não foi possível salvar o pacote com segurança. Salve uma cópia no Mac antes de fechar o documento.";
 "Não foi possível confirmar a mudança da pasta. Confira os dois caminhos." = "Não foi possível confirmar a mudança da pasta. Confira os dois caminhos.";
+"Não foi possível conferir o pacote completo. Preserve as pendências e salve os arquivos separadamente." = "Não foi possível conferir o pacote completo. Preserve as pendências e salve os arquivos separadamente.";
+"Pacote RTFD sem confirmação · cópia do editor" = "Pacote RTFD sem confirmação · cópia do editor";
+"Escolha um nome novo com a extensão .rtfd." = "Escolha um nome novo com a extensão .rtfd.";
+"A cópia foi interrompida. Confira a pasta temporária antes de removê-la." = "A cópia foi interrompida. Confira a pasta temporária antes de removê-la.";
+"Salve o texto e os anexos juntos em um novo documento no Mac. As pendências serão mantidas." = "Salve o texto e os anexos juntos em um novo documento no Mac. As pendências serão mantidas.";
+"Salvar pacote com anexos…" = "Salvar pacote com anexos…";
+"Salvar apenas o texto RTF…" = "Salvar apenas o texto RTF…";

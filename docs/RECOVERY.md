@@ -35,7 +35,13 @@ Se a edição consistia em apagar todo o texto, a cópia recuperada pode ter zer
 
 Se o editor indicar que não conseguiu salvar um documento como `.rtfd`, mantenha a janela aberta. Use **Salvar Como** ou **Duplicar** e escolha um nome novo numa pasta local do Mac. Abra a nova cópia e confira o texto e cada anexo antes de fechar o original. A recusa pode acontecer antes de o editor enviar o conteúdo. Nesse caso **Ver pendências** não tem a versão nova.
 
-A partir da compilação 281, o Mountly pode guardar os arquivos de um RTFD novo em **Ver pendências**. Se a gravação for interrompida depois do envio, procure pelo caminho completo do documento, como `Novo.rtfd/TXT.rtf`. Exporte o texto e os anexos da mesma tentativa para uma pasta vazia no Mac. Confira cada nome antes de dar à pasta a extensão `.rtfd`. Abra o pacote e verifique os anexos. Se a falha ocorreu antes de receber tudo, a lista pode estar incompleta. Mantenha o editor aberto e salve também uma cópia local por ele.
+Se o editor já tinha enviado e fechado os arquivos, a partir da compilação 282 você pode recuperar o pacote em uma ação.
+
+1. Em **Ver pendências**, procure a linha com o nome do documento, como `Novo.rtfd`, e a indicação **Pacote RTFD sem confirmação**.
+2. Em **Ações**, escolha **Salvar pacote com anexos…**. Use um nome livre em uma pasta local. O Mountly confere os arquivos da mesma tentativa e mantém as pendências e a versão do servidor.
+3. Reabra a cópia no Mac e confira o texto e cada anexo. **Salvar apenas o texto RTF…** guarda o arquivo de texto, sem os arquivos anexos.
+
+Se faltou algum arquivo, se o conjunto não foi confirmado ou se a pendência veio da compilação 281, exporte os arquivos disponíveis individualmente. Procure pelo caminho do documento, como `Novo.rtfd/TXT.rtf`. Mantenha as tentativas separadas, mesmo que os nomes coincidam. Se conseguir identificar todos os arquivos da mesma tentativa, reúna-os em uma pasta vazia com os nomes originais e dê à pasta a extensão `.rtfd`. Preserve uma cópia pelo próprio editor sempre que possível.
 
 Se a rede caiu depois de o servidor mudar o nome, o pacote pode já estar no destino. Confira os dois caminhos antes de repetir o salvamento. Em SFTP, FTP ou FTPS, evite apagar as pastas `Mountly-lock-…` que sobraram. Sem prova de que a reserva está livre, use outro nome para a cópia.
 

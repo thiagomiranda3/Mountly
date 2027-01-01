@@ -110,7 +110,7 @@ private struct PendingList: View, Equatable {
     if let record = row.record {
       HStack {
         VStack(alignment: .leading) {
-          let label = record.documentDestination ?? record.path
+          let label = record.packageDestination ?? record.documentDestination ?? record.path
           Text(verbatim: label).lineLimit(1).truncationMode(.middle)
             .help(Text(verbatim: label))
           Text(record.description).font(.caption).foregroundStyle(.secondary)
@@ -148,7 +148,12 @@ private struct PendingList: View, Equatable {
         }
         Spacer()
         Menu(L("Ações")) {
-          Button(L("Salvar cópia")) { model.export(record, id: id) }
+          if record.packageDestination != nil {
+            Button(L("Salvar pacote com anexos…")) { model.exportPackage(record, id: id) }
+            Button(L("Salvar apenas o texto RTF…")) { model.export(record, id: id) }
+          } else {
+            Button(L("Salvar cópia")) { model.export(record, id: id) }
+          }
           if row.canSavePrevious {
             Button(L("Salvar versão anterior…")) { model.savePrevious(record, id: id) }
               .disabled(copying || uploading)

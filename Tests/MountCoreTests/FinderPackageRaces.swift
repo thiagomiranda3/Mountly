@@ -128,8 +128,22 @@
       let directory = logs.appending(path: profile.id.uuidString)
       let folders = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil)
+      let local = try await LocalCopyFolder.inspect(root)
+      var packages = Set(
+        ["added", "changed", "occupied", "late", "during", "after"].map { $0 + ".rtfd" })
       for folder in folders {
         let job = try PendingUpload(folder: folder)
+        if let title = job.packageDestination {
+          let found = packages.remove(title)
+          try #require(found != nil)
+          let output = root.appending(
+            path: "Package-\(kind.rawValue)-\(title)", directoryHint: .isDirectory)
+          try job.exportPackage(to: output, in: local)
+          for (leaf, bytes) in items {
+            #expect(try Data(contentsOf: output.appending(path: leaf)) == bytes)
+          }
+          print("RTFD RECOVERED", kind.rawValue, title)
+        }
         let name = try #require(job.documentDestination)
         let data = pending.removeValue(forKey: name)
         let original = try #require(data)
@@ -139,6 +153,7 @@
         #expect(try Data(contentsOf: path) == original)
       }
       #expect(pending.isEmpty)
+      #expect(packages.isEmpty)
     }
   }
 #endif

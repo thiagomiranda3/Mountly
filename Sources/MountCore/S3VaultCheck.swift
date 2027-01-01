@@ -98,7 +98,7 @@ package struct S3VaultCheck: Sendable {
   }
 
   func readContents(
-    on storage: Storage, control: DownloadControl, saving tree: VaultTreeStage?,
+    on storage: Storage, control: DownloadControl, saving tree: RecoveryTreeStage?,
     observe: (@Sendable (Int64, Int64) -> Void)?
   ) async throws {
     try requireSource(storage)

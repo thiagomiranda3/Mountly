@@ -9,13 +9,15 @@ struct VaultWorkspace {
   let folder: FileHandle
   let node: CopyNode
 
-  init(_ target: URL, parent: LocalCopyFolder) throws {
+  enum Purpose: String { case vault, document }
+
+  init(_ target: URL, parent: LocalCopyFolder, purpose: Purpose = .vault) throws {
     self.parent = parent
     self.target = target
     try parent.requireParent(of: target)
     try parent.directory.requireFree(target.lastPathComponent)
     url = target.deletingLastPathComponent().appendingPathComponent(
-      ".Mountly-\(UUID().uuidString).vault.noindex", isDirectory: true)
+      ".Mountly-\(UUID().uuidString).\(purpose.rawValue).noindex", isDirectory: true)
     let (fd, _) = try LocalCopyFolder.workspace(
       url, parent: parent, policy: .fresh, failure: LocalVault.invalid)
     folder = FileHandle(fileDescriptor: fd, closeOnDealloc: true)

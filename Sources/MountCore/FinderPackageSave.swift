@@ -177,6 +177,7 @@ final class FinderPackageSave: Sendable {
         target.utf8.elementsEqual(destination.utf8),
         remote.p.kind.usesRename || remote.p.kind == .dav
       else { throw FinderVersions.documentChanged }
+      var records = [PendingUpload]()
       for (name, file) in members {
         let record = try PendingUpload(folder: file.journal.folder)
         guard file.journal.destination == remote.p.recoveryTarget(file.path),
@@ -187,7 +188,10 @@ final class FinderPackageSave: Sendable {
         try file.journal.files.requireVerified(file.journal.file, digest: file.digest)
         try file.journal.files.requireOriginal("journal.sqlite")
         try file.journal.files.requireOriginal("payload.plist")
+        records.append(record)
       }
+      guard let text = members["TXT.rtf"] else { throw FinderVersions.documentChanged }
+      try text.journal.recordPackage(FinderPackageReceipt(members: records))
     }
 
     /// List independently of Finder's presentation filter. The server

@@ -15,7 +15,7 @@ extension S3VaultCheck {
       try parent.directory.requireFree(target.lastPathComponent)
       let grant = try StagingSpace.holdDirectory(parent.handle.fileDescriptor, bytes: bytes)
       defer { withExtendedLifetime(grant) {} }
-      let tree = try VaultTreeStage(target, in: parent, encrypted: true)
+      let tree = try RecoveryTreeStage(target, in: parent, output: .encrypted)
       do {
         try await readContents(on: storage, control: control, saving: tree, observe: observe)
       } catch {
@@ -25,7 +25,7 @@ extension S3VaultCheck {
   }
 }
 
-extension VaultTreeStage {
+extension RecoveryTreeStage {
   func addDirectory(_ path: String) throws {
     guard let name = path.remoteName, VaultInventory.encryptedName(name) else {
       throw LocalVault.invalid

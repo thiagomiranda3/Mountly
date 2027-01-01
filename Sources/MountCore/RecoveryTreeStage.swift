@@ -2,7 +2,7 @@ import Foundation
 
 /// Used by one recovery task at a time. No existing tree is ever a
 /// destination. The workspace becomes visible in one exclusive rename.
-final class VaultTreeStage {
+final class RecoveryTreeStage {
   private struct Placed {
     let diskPath: String
     let version: VaultInventory.Version
@@ -13,9 +13,12 @@ final class VaultTreeStage {
   private var order = [String]()
   private var published = false
 
-  init(_ target: URL, in parent: LocalCopyFolder, encrypted: Bool) throws {
-    self.encrypted = encrypted
-    stage = try VaultWorkspace(target, parent: parent)
+  enum Output { case encrypted, restored, document }
+
+  init(_ target: URL, in parent: LocalCopyFolder, output: Output) throws {
+    encrypted = output == .encrypted
+    stage = try VaultWorkspace(
+      target, parent: parent, purpose: output == .document ? .document : .vault)
   }
 
   func directory(_ path: String) throws -> (URL, LocalCopyFolder) {

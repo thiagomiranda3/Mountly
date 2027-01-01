@@ -53,7 +53,7 @@ extension LocalVault {
       let grant = try StagingSpace.holdDirectory(
         parent.handle.fileDescriptor, bytes: index.catalog.estimate)
       defer { withExtendedLifetime(grant) {} }
-      let tree = try VaultTreeStage(destination, in: parent, encrypted: false)
+      let tree = try RecoveryTreeStage(destination, in: parent, output: .restored)
       do {
         for (step, item) in index.catalog.items.enumerated() {
           try Task.checkCancellation()
@@ -77,7 +77,7 @@ extension LocalVault {
       } catch { throw tree.failure(error) }
     }
 
-    private func extract(_ item: VaultCatalog.Item, into tree: VaultTreeStage) throws {
+    private func extract(_ item: VaultCatalog.Item, into tree: RecoveryTreeStage) throws {
       try source.validate()
       guard let encrypted = index.paths[item.path], let row = inventory.rows[encrypted] else {
         throw LocalVault.invalid

@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC26 · Em desenvolvimento
 
+### Compilação 282
+
+**[M310 · Recuperação de RTFD](RECOVERY.md#pacote-com-anexos).** A linha do pacote em **Ver pendências** permite salvar o documento completo no Mac quando o Mountly recebeu o conjunto fechado do editor. Um registro no diário de `TXT.rtf` identifica até 64 arquivos daquela tentativa, com os nomes e as verificações de conteúdo. A exportação roda fora da interface, mantém os originais e só entrega o pacote com um nome livre. Se o conjunto estiver incompleto, os arquivos recebidos continuam disponíveis separadamente.
+
+Nos cinco serviços com criação de pacotes, as duas rodadas de conflito recuperaram 60 documentos completos e 180 arquivos avulsos. O AppKit reabriu duas edições distintas do mesmo nome e verificou os anexos. Passaram os 946 testes Swift e 88 testes focados com o Thread Sanitizer. Em português e inglês, a interface passou pela configuração da janela de salvar, cancelamento, clique repetido e nome ocupado. Com 192 pendências, o painel ficou três segundos sem reler o diário nos dois idiomas. [Como reproduzir](BUILD.md#salvar-como-em-pacotes-rtfd).
+
 ### Compilação 281
 
 **[M310 · Salvar Como em pacotes RTFD](BUILD.md#salvar-como-em-pacotes-rtfd).** O Finder continua copiando documentos com anexos nos seis serviços diretos. No modo de rede, FileWrapper e NSDocument já conseguem gravar um RTFD novo em SFTP, FTP, FTPS explícito, FTPS implícito e WebDAV com escrita habilitada. Exige nome livre, sem arquivo de atributos anterior, um único nível e até 64 arquivos, incluindo o texto. No FTP e em FTPS continua valendo a exigência de escritor exclusivo.

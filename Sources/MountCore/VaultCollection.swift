@@ -7,7 +7,7 @@ extension LocalVault {
   /// the helper create or replace entries in an existing user directory.
   private func collectPart(
     _ part: VaultCatalog.Item, input: FileHandle?, receipt: Data?, scratch: VaultWorkspace,
-    into tree: VaultTreeStage
+    into tree: RecoveryTreeStage
   ) throws {
     try Task.checkCancellation()
     try scratch.check()
@@ -64,7 +64,7 @@ extension LocalVault {
   }
 
   private func populate(
-    _ tree: VaultTreeStage, from source: Selection, progress: CollectionProgress
+    _ tree: RecoveryTreeStage, from source: Selection, progress: CollectionProgress
   ) throws {
     let (root, parent) = try tree.directory("")
     let scratch = try VaultWorkspace(root.appendingPathComponent("Part"), parent: parent)
@@ -125,7 +125,7 @@ extension LocalVault {
     let grant = try StagingSpace.holdDirectory(
       parent.handle.fileDescriptor, bytes: source.catalog.estimate)
     defer { withExtendedLifetime(grant) {} }
-    let tree = try VaultTreeStage(target, in: parent, encrypted: true)
+    let tree = try RecoveryTreeStage(target, in: parent, output: .encrypted)
     do {
       try populate(tree, from: source, progress: progress)
     } catch { throw tree.failure(error) }

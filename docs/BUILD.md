@@ -2395,6 +2395,16 @@ O controle local grava um RTFD e reabre o texto e o anexo no AppKit. Em volumes 
 
 Em `package-race`, o cliente reproduz a sequência de gravação e fechamento do WebDAVFS na ponte local. SFTP, WebDAV, FTP e os dois modos FTPS recebem uma gravação sem interferência e nove com falhas. Outro cliente acrescenta um arquivo, altera bytes mantendo o tamanho ou ocupa o destino. Também há anexo aberto, subpasta, troca de sessão antes e depois de renomear, mudança do texto já no destino e inserção de um arquivo durante a verificação final. O teste desafia a limpeza automática dos dois caminhos depois de trocar a sessão novamente. No caso de interrupção após a renomeação nos serviços que usam reservas, exige duas reservas vazias com o mesmo emissor, identificadores distintos e o nome esperado.
 
+Com a compilação 282, cada rodada de `package-race` exige 30 exportações de pacotes completos e 90 de arquivos avulsos. As falhas com arquivo ainda aberto, subpasta ou sessão inválida antes do fechamento precisam manter os arquivos independentes sem oferecer um conjunto confirmado. `swift test --filter finderPackageRecovery` reabre duas tentativas com o mesmo nome, altera a área de trabalho durante a cópia e percorre até 64 arquivos distribuídos em páginas diferentes.
+
+```sh
+for idioma in pt-BR en; do
+  MOUNTLY_PENDING_TEST=192 MOUNTLY_PENDING_IDLE=3 scripts/smoke.sh "$idioma" || break
+done
+```
+
+O teste de interface prepara a janela de salvar do AppKit sem exibi-la. Um seletor de teste cancela, tenta repetir a ação e indica dois destinos, um ocupado e outro livre. O AppKit reabre o pacote e compara o texto e os bytes do anexo. Confira as imagens em `.build/views/{pt-BR,en}/pending-package.png`.
+
 ### Reservas depois de renomear uma pasta
 
 `swift test --filter finderReservation` cobre a mesma pasta com outro perfil, pastas aninhadas, outro servidor, reutilização do nome anterior, falhas na leitura do registro e mudanças concorrentes. `MOUNTLY_RESERVATION_SCALE=1 swift test --filter finderReservationFullDirectoryMap` compara mil emissões com e sem histórico e confirma o limite local. Apenas identificadores de pastas e a verificação de integridade ficam no atributo estendido da pasta de pendências. A renomeação confere a listagem da pasta de origem e a de destino, uma única vez quando coincidem, sem listar os descendentes.

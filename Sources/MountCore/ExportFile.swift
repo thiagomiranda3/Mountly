@@ -126,7 +126,8 @@ package struct ExportFile: Sendable {
   }
 
   func copy(
-    from source: URL?, digest: Data, metadata: Bool = false,
+    from source: URL?, verifiedIdentity: ((CopyStamp) -> Void)? = nil,
+    digest: Data, metadata: Bool = false,
     inspected: EditSession.InspectedFile? = nil,
     recheck: () throws -> Void = {}
   ) throws {
@@ -162,6 +163,9 @@ package struct ExportFile: Sendable {
         try inspected?.recheck(descriptor: input)
       }
       try recheck()
+      // A containing package must recognize the inode that we verified
+      // on the open handle even after the file has acquired its final name.
+      if let verifiedIdentity { verifiedIdentity(try CopyStamp(file.fileDescriptor)) }
     }
   }
 

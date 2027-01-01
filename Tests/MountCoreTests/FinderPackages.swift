@@ -5,7 +5,7 @@
   import Testing
   @testable import MountCore
 
-  private struct TestPackage: Sendable, Equatable {
+  struct TestPackage: Sendable, Equatable {
     let files: [String: Data]
     init(_ wrapper: FileWrapper) throws {
       let children = try #require(wrapper.fileWrappers)

@@ -1,5 +1,6 @@
 import MountCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension Manager {
   func canReviewPending(_ id: UUID) -> Bool {
@@ -69,6 +70,29 @@ extension Manager {
       try origin?.requireMounted(self)
       try await operation(url, folder)
     }
+  }
+
+  @discardableResult
+  func exportPackage(
+    _ record: PendingUpload, id: UUID, choosing selection: (any MountFilePanel)? = nil
+  ) -> Task<Void, Never>? {
+    guard canReviewPending(id), record.id.deletingLastPathComponent().lastPathComponent == id.uuidString,
+      let name = record.packageDestination?.remoteName
+    else { return nil }
+    return savePending(selection ?? packagePanel(name), id: id) { url, folder in
+      try await RecoveryIO.perform(for: id) {
+        try record.exportPackage(to: url, in: folder)
+      }
+    }
+  }
+
+  func packagePanel(_ name: String) -> NSSavePanel {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = name
+    panel.allowedContentTypes = [.rtfd]
+    panel.message = L(
+      "Salve o texto e os anexos juntos em um novo documento no Mac. As pendências serão mantidas.")
+    return panel
   }
 
   func export(_ record: PendingUpload, id: UUID) {

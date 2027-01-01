@@ -2080,15 +2080,17 @@ package final class Storage: @unchecked Sendable {
       case .move(let dest):
         let save = conditions?.finderMove?.save
         let existing = try s.lookup(dest)
-        guard let e = current, existing == nil || save != nil
-        else { throw Failure(L("Destino indisponível."), 412) }
         if let package = conditions?.packagePublication {
-          guard e.directory, existing == nil, save == nil, conditions?.finderMove != nil,
+          // The editor has closed every member. Seal the export even if
+          // another writer has occupied the destination in the meantime.
+          try package.require(resolved, at: dest, generation: token, on: s.remote)
+          guard current?.directory == true, existing == nil, save == nil, conditions?.finderMove != nil,
             let name = dest.remoteName, try s.lookup(parent(dest).appendingRemote("._" + name)) == nil
           else { throw FinderVersions.documentChanged }
-          try package.require(resolved, at: dest, generation: token, on: s.remote)
           try package.verify(resolved, on: s.remote, check: check)
         }
+        guard let e = current, existing == nil || save != nil
+        else { throw Failure(L("Destino indisponível."), 412) }
         if e.directory, conditions?.finderMove != nil,
           FinderDocumentSave.displacesDirectory(path, to: dest)
         {

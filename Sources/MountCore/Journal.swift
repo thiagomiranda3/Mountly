@@ -107,6 +107,17 @@ package struct Journal: Sendable {
     try transition(PendingUpload.documentPrefix + target, digest: nil)
   }
 
+  /// The other members keep their independent export receipts. Bind
+  /// this closed set to the text file in one durable SQLite transition.
+  func recordPackage(_ receipt: FinderPackageReceipt) throws {
+    let record = try PendingUpload(folder: folder)
+    guard record.documentDestination != nil, record.path.remoteName == "TXT.rtf",
+      !record.state.hasPrefix(FinderPackageReceipt.prefix),
+      receipt.identifiers.contains(folder.lastPathComponent)
+    else { throw FinderPackageReceipt.invalid }
+    try transition(receipt.state, digest: nil)
+  }
+
   func recordFailure(_ error: Error) throws {
     let failure = error as? Failure
     if failure?.lockedBeforeWriting == true {
@@ -191,6 +202,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
   package var file: URL { id.appendingPathComponent("upload.data") }
   fileprivate static let documentPrefix = "document-save/"
   package var documentDestination: String? {
+    if FinderPackageReceipt(self) != nil { return FinderPackageSave.proposedMember(path) }
     guard state.utf8.starts(with: Self.documentPrefix.utf8), proof != nil, content?.count == 32
     else { return nil }
     let name = String(decoding: state.utf8.dropFirst(Self.documentPrefix.utf8.count), as: UTF8.self)
@@ -211,6 +223,7 @@ package struct PendingUpload: Sendable, Identifiable, Equatable {
     return value
   }
   package var description: String {
+    if packageDestination != nil { return L("Pacote RTFD sem confirmação · cópia do editor") }
     if documentDestination != nil { return L("Documento sem confirmação · cópia do editor") }
     if moveDestination != nil { return L("Movimentação no S3 · cópia para conferir") }
     return switch state {

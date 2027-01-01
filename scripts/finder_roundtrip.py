@@ -118,6 +118,11 @@ def verify_package_races(kind, target, entries):
                 for member, content in (("TXT.rtf", b"ours"), ("Empty.txt", b"")):
                     copy = target / f"Recovered-{kind}-{name}-{member}"
                     check(copy.read_bytes() == content, f"{kind} incorrect local copy for {case} {member}")
+            package = target / f"Package-{kind}-{name}"
+            if case in ("added", "changed", "occupied", "late", "during", "after"):
+                verify(f"{kind} restored {case}", observed_disk(package), {"TXT.rtf": b"ours", "Empty.txt": b""})
+            else:
+                check(not package.exists(), f"{kind} unexpected grouped export {package}")
     rows = list(entries)
     if kind not in ("WebDAV", "S3"):
         # A session reset *after* the rename revokes permission to
@@ -137,7 +142,8 @@ def verify_package_races(kind, target, entries):
             ids.add(number)
         check(len(issuers) == 1 and len(ids) == 2, f"{kind} mismatched package claims")
     verify(kind, rows, expected, placeholders="package-race")
-    print("PASS package conflicts, attachments and exports", kind)
+    if kind != "S3":
+        print("PASS package conflicts, attachments and exports", kind)
 
 
 def verify_packages(kind, target, entries):
@@ -726,4 +732,7 @@ def run(base, root, store, env):
             errors.append(str(exc))
     check(not errors, "\n".join(errors))
     result.check_returncode()
-    print("PASS Finder", mode, len(DIRECT), "providers, all bytes and empty folders after eject")
+    if mode == "package-race":
+        print("PASS Finder package-race", len(DIRECT) - 1, "providers, S3 untouched")
+    else:
+        print("PASS Finder", mode, len(DIRECT), "providers, all bytes and empty folders after eject")
