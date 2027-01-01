@@ -2366,9 +2366,9 @@ swift test --filter 'sharedReadGrace|sharedReaderSurvives|pairedTailUses|abortWh
 MOUNTLY_SHARED_READ_DELAY_MS=135 .build-fixtures/bin/python scripts/fixtures.py
 ```
 
-No WebDAV de teste, três assinantes pedem o mesmo intervalo de 256 KiB e depois um arquivo de 4 MiB. Um pedido é cancelado antes da entrega. O servidor envia blocos de 128 KiB com 24 ms de intervalo. Uma das duas leituras restantes pausa após o primeiro MiB. A linha `SHARED` deve registrar duas requisições e 4.456.448 bytes. Repita com atraso zero.
+No WebDAV de teste, três assinantes pedem o mesmo intervalo de 256 KiB e depois um arquivo de 4 MiB. Um pedido é cancelado antes da entrega. O servidor envia blocos de 128 KiB com 24 ms de intervalo. Uma das duas leituras restantes pausa após o primeiro MiB. A linha `SHARED` deve registrar `gets=2` e 4.456.448 bytes. Repita com atraso zero. Na execução dedicada, o teste atualiza a pasta entre as leituras para reproduzir a revalidação de metadados em uma máquina ocupada. A contagem `lists` inclui essas requisições. A execução conjunta deixa a expiração ocorrer normalmente. Para cada arquivo, compare também os intervalos anotados pelo servidor. Devem ser exatamente `0-262143` para o primeiro e `0-4194303` para o segundo.
 
-Em `SHARED_FALLBACK`, o leitor lento só prossegue depois que o rápido recebe o arquivo inteiro. Confira os dois conteúdos e o uso de intervalos condicionais, com menos bytes que duas cópias completas. O teste unitário cancela o leitor rápido ao atingir quatro blocos pendentes e segura o outro leitor por mais 190 ms. O bloco seguinte só pode ser contado depois que o leitor restante prosseguir. Cancelar ambos também deve liberar o produtor.
+Em `SHARED_FALLBACK`, o leitor lento só prossegue depois que o rápido recebe o arquivo inteiro. Confira os dois conteúdos e o uso de intervalos condicionais, com menos bytes que duas cópias completas. O servidor deve registrar uma leitura completa seguida por intervalos contíguos que cobrem somente o trecho pendente até o último byte. O teste unitário cancela o leitor rápido ao atingir quatro blocos pendentes e segura o outro leitor por mais 190 ms. O bloco seguinte só pode ser contado depois que o leitor restante prosseguir. Cancelar ambos também deve liberar o produtor.
 
 ### Custo e tráfego da cópia verificada
 

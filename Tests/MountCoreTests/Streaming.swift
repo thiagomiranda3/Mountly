@@ -292,6 +292,7 @@ func concurrentNetworkReads() async throws {
   let bulk = try await storage.stat("group-bulk")
   let lag = try await storage.stat("group-slow")
   let before = await storage.statistics()
+  let initialOperations = storage.transportHealth.operations
   let contents = Data((0...255).map(UInt8.init))
   var expected = Data()
   for _ in 0..<(4 << 20) / 256 { expected.append(contents) }
@@ -342,6 +343,10 @@ func concurrentNetworkReads() async throws {
   for range in ranges.dropFirst() {
     #expect(try await range.value == expected.prefix(256 << 10))
   }
+  // The first listing can expire on a busy Mac. Exercise the same
+  // metadata revalidation deterministically in the dedicated fixture.
+  let refresh = ProcessInfo.processInfo.environment["MOUNTLY_SHARED_READ_DELAY_MS"] != nil
+  if refresh { storage.refresh() }
   let one = try await ticket(bulk)
   let two = try await ticket(bulk)
   let three = try await ticket(bulk)
@@ -360,10 +365,21 @@ func concurrentNetworkReads() async throws {
   let fastTime = start.duration(to: .now)
   #expect(try await third.value == expected)
   let shared = await storage.statistics()
+  func requestedRanges(_ file: Entry) throws -> [String] {
+    let url = gates.appending(component: file.name + ".ranges")
+    return try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init)
+  }
+  let operations = storage.transportHealth.operations
+  let gets = operations["GET", default: 0] - initialOperations["GET", default: 0]
+  let listings = operations["LIST", default: 0] - initialOperations["LIST", default: 0]
   print(
-    "SHARED delay_ms=\(pause) requests=\(shared.requests - before.requests)",
+    "SHARED delay_ms=\(pause) gets=\(gets) lists=\(listings)",
     "bytes=\(shared.bytes - before.bytes) first=\(fastTime)")
-  #expect(shared.requests == before.requests + 2)
+  #expect(try requestedRanges(small) == ["0-\((256 << 10) - 1)"])
+  #expect(try requestedRanges(bulk) == ["0-\(bulk.size - 1)"])
+  #expect(gets == 2)
+  #expect(shared.requests == before.requests + gets + listings)
+  if refresh { #expect(listings >= 1) }
   #expect(shared.bytes == before.bytes + (256 << 10) + bulk.size)
 
   let a = try await ticket(lag)
@@ -383,8 +399,27 @@ func concurrentNetworkReads() async throws {
   print(
     "SHARED_FALLBACK requests=\(end.requests - shared.requests)",
     "bytes=\(end.bytes - shared.bytes) first=\(leader)")
-  #expect(end.requests > shared.requests + 1)
-  #expect(end.bytes < shared.bytes + 2 * lag.size)
+  // Reject a complete second download, gaps, overlaps and unaccounted
+  // requests even if the assembled bytes happen to be correct.
+  let reads = try requestedRanges(lag)
+  let final = storage.transportHealth.operations
+  let reloads = final["LIST", default: 0] - operations["LIST", default: 0]
+  let repeated = end.bytes - shared.bytes - lag.size
+  try #require(repeated > 0 && repeated < lag.size)
+  try #require(reads.count > 1)
+  #expect(reads.first == "0-\(lag.size - 1)")
+  var next = lag.size - repeated
+  for range in reads.dropFirst() {
+    let parts = range.split(separator: "-", omittingEmptySubsequences: false)
+    try #require(parts.count == 2)
+    #expect(parts[0] == String(next))
+    let last = try #require(Int64(parts[1]))
+    try #require(last >= next && last < lag.size)
+    next = last + 1
+  }
+  #expect(next == lag.size)
+  #expect(final["GET", default: 0] == operations["GET", default: 0] + reads.count)
+  #expect(end.requests == shared.requests + reads.count + reloads)
 
   // Cancellation can land between the final small block and the consumer’s
   // return. A checked copy must not treat that as successful completion.

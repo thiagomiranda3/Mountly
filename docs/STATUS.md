@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 298
+
+**[M45 · Leituras compartilhadas durante a atualização da pasta](BUILD.md#pausas-em-leituras-compartilhadas).** Uma execução no GitHub registrou três chamadas durante duas leituras, com os 4.456.448 bytes esperados. A atualização da pasta entre os pedidos reproduziu o mesmo resultado no Mac. O laboratório passou a separar as consultas de metadados dos downloads e a comparar os intervalos registrados pelo servidor com os bytes e as requisições do Mountly.
+
+Quatro rodadas com 0 e 135 ms de pausa e outra com Thread Sanitizer confirmaram dois GETs e uma listagem. Com uma pausa longa, o segundo leitor retomou a partir de 512 KiB e recebeu até o último byte em quatro intervalos contíguos. O caminho de leitura do aplicativo continua igual.
+
 ### Compilação 297
 
 **[M28 · Menos consultas em pastas grandes do S3](BUILD.md#caminho-completo-após-gravar-no-s3).** Depois de enviar um arquivo, o Mountly pode iniciar a leitura condicional assim que encontra a chave exata. As duas verificações completas da pasta foram mantidas. Com duas pastas ancestrais, seis páginas e 40 ms simulados por consulta, a contagem caiu de 22 para 17 na primeira página e para 19 na terceira. Continuou em 22 na última. Em duas rodadas, o envio na primeira página levou entre 0,77 e 0,81 s, ante 1,02 s antes da mudança.
