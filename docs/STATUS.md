@@ -44,7 +44,11 @@ Nos servidores descartáveis, com a proteção de exclusão ligada e desligada, 
 
 O AppKit confirmou 20 criações, 28 recusas e 56 reaberturas com novo perfil. Passaram os 941 testes Swift e 33 testes focados com o Thread Sanitizer, além dos dois cenários de pacotes sob o sanitizador. Em uma rodada separada de documentos comuns, um segundo escritor em contêiner Linux interveio nas duas modalidades de salvamento nos seis serviços. O teste conferiu a versão do servidor e a edição exportada no Mac.
 
-## RC25 · Em validação
+## RC25 · Publicada em 31 de dezembro de 2026
+
+[Baixar o pacote e o SHA-256](https://github.com/thiagomiranda3/Mountly/releases/tag/v1.0.0-rc.25). A revisão `480ac42` passou na validação local de 88 minutos e 30 segundos e no GitHub Actions. A rodada incluiu 921 testes Swift, o Thread Sanitizer, salvamentos interrompidos, conflitos com outro escritor e a interface em português e inglês. O ensaio de expansão de disco ficou de fora por exigir 129 GiB livres. O DMG baixado do GitHub coincidiu byte a byte com a imagem verificada localmente.
+
+No laboratório, a listagem de um servidor WebDAV muito lento atrasou a verificação da montagem em uma pasta temporária sob `/private`. A correção da consulta de caminho entra na RC26.
 
 ### Compilação 280
 
