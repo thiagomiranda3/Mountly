@@ -5,9 +5,11 @@ from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 
 ACTIVE = "MOUNTLY_TEST_WATCH_ACTIVE"
@@ -91,11 +93,50 @@ def sample(trend, stage, read=measure):
 
 
 @contextmanager
-def watching(interval=INTERVAL, read=measure):
-    """Use one sampler per test tree. No persistent service or background job."""
-    if os.environ.get(ACTIVE):
+def fixture_scratch(parent=None):
+    """Keep mounted Python fixtures away from the Mac's shared compiler directory."""
+    previous = tempfile.tempdir
+    if parent is None:
+        if sys.platform != "darwin":
+            yield
+            return
+        system = Path(tempfile.gettempdir()).resolve()
+        if not system.match("/private/var/folders/*/*/T"):
+            yield
+            return
+        parent = "/private/tmp"
+    # Only redirect Python's temporary files. Changing TMPDIR in a child
+    # would also relocate SwiftPM's package and build locks.
+    directory = tempfile.mkdtemp(prefix="mly-", dir=parent)
+    info = os.lstat(directory)
+    tempfile.tempdir = directory
+    try:
         yield
-        return
+    finally:
+        tempfile.tempdir = previous
+        try:
+            if os.path.samestat(info, os.lstat(directory)):
+                # Keep all leftovers for inspection. A fixture may still be mounted.
+                os.rmdir(directory)
+            else:
+                print("[mountly-tests] Preserved relocated scratch directory", file=sys.stderr, flush=True)
+        except OSError:
+            print(f"[mountly-tests] Preserved scratch directory {directory}", file=sys.stderr, flush=True)
+
+
+@contextmanager
+def watching(interval=INTERVAL, read=measure):
+    """Sample once per tree, also giving each Python fixture its own scratch path."""
+    with fixture_scratch():
+        if os.environ.get(ACTIVE):
+            yield
+        else:
+            with sampler(interval, read):
+                yield
+
+
+@contextmanager
+def sampler(interval, read):
     trend = Trend()
     finished = threading.Event()
 

@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 295
+
+**[M316 · Separar as montagens de teste da pasta temporária do sistema](BUILD.md#pastas-temporárias-dos-testes-de-montagem).** Em 1º de janeiro, ao colar no S3 pelo teclado, o Finder mostrou zero bytes mesmo depois de o objeto inteiro chegar ao servidor de teste. A fila de cópia aguardava a sincronização de uma pasta local no Finder. A pasta temporária compartilhada continha mais de 101 mil entradas. A amostra de execução identifica a espera, mas não identifica qual pasta a causou.
+
+Após o pedido de cancelamento, a primeira ejeção informou que o volume estava ocupado. O laboratório preservou o diretório. Quando a montagem saiu, a reabertura do MinIO confirmou o arquivo completo de 2.097.167 bytes, o original e os dois arquivos de controle. A janela de progresso ainda estava pendente ao encerrar a rodada. O trajeto completo entre volumes segue em M308.
+
+O laboratório agora separa as pastas que o Python cria para os testes. Um ensaio descartado mostrou que alterar `TMPDIR` para todos os subprocessos também deslocava os arquivos de coordenação do SwiftPM. Os dez testes do monitor passaram com e sem a opção `-O`, incluindo a execução em um processo filho com a pasta original do compilador.
+
 ### Compilação 294
 
 **[M308 · Arraste entre processos pelo AppKit](BUILD.md#entrega-real-de-anexos-pelo-appkit).** A janela de teste revelou que, ao entregar os arquivos, o macOS abrevia `/private/var` para `/var`. O receptor agora compara as grafias do sistema, verifica o identificador da pasta privada e continua pelo diretório aberto na criação. A tentativa de entregar um arquivo por um link criado para essa mesma pasta continua recusada.

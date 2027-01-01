@@ -18,6 +18,14 @@ Em uma sessão longa com muitas montagens, houve falhas de criação de processo
 
 O monitor emite um aviso a partir de 8.000 registros, de uma alta de 1.024 desde o início ou de uma alta de 512 com quatro leituras crescentes. A partir de 12.000, destaca a proximidade da faixa em que houve problemas. São sinais para acompanhar o Mac e avisar quem o usa com antecedência. A contagem pode variar com outros processos. Uma leitura ausente aparece como desconhecida. Os avisos mantêm a execução dos testes sem cota de ciclos e deixam a decisão de reiniciar o Mac com o usuário.
 
+### Pastas temporárias dos testes de montagem
+
+Quando o Python usa a pasta de sistema do usuário em `/var/folders`, os laboratórios que entram em `watching()` criam suas pastas temporárias em uma área privada sob `/private/tmp`. Isso vale também quando a verificação de uma versão já está medindo o uso de recursos. Uma pasta temporária personalizada continua valendo. O monitor mantém o `TMPDIR` dos processos filhos, pois o Swift Package Manager usa esse local para coordenar compilações concorrentes.
+
+A limpeza dessa área externa usa somente `rmdir`. Se o laboratório deixou um volume ou algum arquivo, o monitor registra a pasta para inspeção. Não apague uma pasta que ainda contenha uma montagem. Consulte a lista de volumes e o resultado da ejeção antes de inspecionar os arquivos do teste.
+
+Para verificar o isolamento, a restauração após erro e a preservação de pastas substituídas, execute `python3 scripts/test_resource_watch.py`.
+
 ## Indicadores no Finder
 
 ```sh

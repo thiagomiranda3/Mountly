@@ -7,17 +7,84 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
-from test_resources import ACTIVE, Trend, parse_zprint, sample, watching
+from test_resources import ACTIVE, Trend, parse_zprint, fixture_scratch, sample, watching
 
 
 ROW = "Per-task.ledger             1568  0K   0K    0   0   17068   0K    0\n"
 
 
 class ResourceWatchTests(unittest.TestCase):
+    def test_fixture_scratch_restores_python_and_preserves_swift_locks(self):
+        with tempfile.TemporaryDirectory() as parent:
+            previous = (os.environ.get("TMPDIR"), tempfile.tempdir)
+            with self.assertRaisesRegex(ValueError, "fixture failure"):
+                with fixture_scratch(parent):
+                    folder = Path(tempfile.gettempdir())
+                    self.assertEqual(folder.parent, Path(parent))
+                    self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+                    self.assertEqual(os.environ.get("TMPDIR"), previous[0])
+                    with tempfile.TemporaryDirectory() as test:
+                        self.assertEqual(Path(test).parent, folder)
+                    raise ValueError("fixture failure")
+            self.assertEqual(previous, (os.environ.get("TMPDIR"), tempfile.tempdir))
+            self.assertFalse(folder.exists())
+
+    def test_scratch_preserves_leftovers_and_replacement(self):
+        with tempfile.TemporaryDirectory() as parent, redirect_stderr(StringIO()) as log:
+            with fixture_scratch(parent):
+                folder = Path(tempfile.gettempdir())
+                (folder / "notes").write_bytes(b"recover")
+            self.assertEqual((folder / "notes").read_bytes(), b"recover")
+            self.assertIn("Preserved scratch", log.getvalue())
+            with fixture_scratch(parent):
+                previous = Path(tempfile.gettempdir())
+                previous.rename(Path(parent) / "relocated")
+                previous.mkdir()
+            self.assertTrue(previous.is_dir())
+            self.assertIn("Preserved relocated", log.getvalue())
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS scratch path")
+    def test_nested_watch_redirects_only_default_temp(self):
+        with patch.dict(os.environ, {ACTIVE: "1"}):
+            with patch.object(tempfile, "tempdir", "/private/var/folders/aa/fixture/T"):
+                with watching(read=lambda: self.fail("extra sampler")):
+                    folder = Path(tempfile.gettempdir())
+                    self.assertEqual(folder.parent, Path("/private/tmp"))
+                    with watching():
+                        self.assertEqual(folder, Path(tempfile.gettempdir()))
+                self.assertFalse(folder.exists())
+            with patch.object(tempfile, "tempdir", "/custom/tmp"):
+                with watching():
+                    self.assertEqual(tempfile.tempdir, "/custom/tmp")
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS scratch path")
+    def test_monitored_child_keeps_compiler_directory(self):
+        script = Path(__file__).resolve().with_name("test_resources.py")
+        original = "/private/var/folders/aa/fixture/T"
+        code = (
+            "import os, tempfile; from test_resources import watching, ACTIVE\n"
+            "assert os.environ[ACTIVE] == '1'\n"
+            "tempfile.tempdir = os.environ['TMPDIR']\n"
+            "with watching(): print(tempfile.gettempdir(), os.environ['TMPDIR'])"
+        )
+        env = dict(os.environ, TMPDIR=original)
+        env.pop(ACTIVE, None)
+        result = subprocess.run(
+            [sys.executable, str(script), "--", sys.executable, "-c", code],
+            cwd=script.parent, capture_output=True, text=True, env=env, check=True, timeout=20,
+        )
+        path, inherited = result.stdout.split()
+        self.assertEqual(Path(path).parent, Path("/private/tmp"))
+        self.assertEqual(inherited, original)
+        self.assertFalse(Path(path).exists())
+        self.assertEqual(result.stderr.count(" start "), 1)
+        self.assertEqual(result.stderr.count(" end "), 1)
+
     def test_real_layout(self):
         other = "proc_task  3728   0K   0K    0   0   1050   0K    0\n"
         self.assertEqual(parse_zprint("zone name\n" + other + ROW), (17068, 1050))
