@@ -51,20 +51,64 @@ enum Listing {
       throw Compatibility.failure(L("Limite de 200.000 itens no disco."), at: folder)
     }
   }
-  static func unix(_ data: Data, in folder: String = "", remaining: Int? = nil) throws -> [Entry] {
+  /// LIST and the SFTP long name give recent files a time instead of a
+  /// year. Anchor the whole listing, including all streamed batches, to
+  /// the most recent such date with room for a server in another zone.
+  struct UnixClock {
+    private let calendar: Calendar
+    private let horizon: DateComponents
+    private static let months = [
+      "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8,
+      "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+    ]
+    private static let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
+
+    init(now: Date = .now, timeZone: TimeZone = .current) {
+      var calendar = Calendar(identifier: .gregorian)
+      calendar.timeZone = timeZone
+      self.calendar = calendar
+      horizon = calendar.dateComponents(Self.fields, from: now.addingTimeInterval(36 * 3600))
+    }
+
+    func parse(month name: String, day: Int, value: String) -> Date {
+      guard (3...4).contains(name.utf8.count), let month = Self.months[name.lowercased()],
+        (1...31).contains(day), (4...5).contains(value.utf8.count),
+        value.utf8.allSatisfy({ (48...57).contains($0) || $0 == 58 })
+      else {
+        return .distantPast
+      }
+      var hour = 0
+      var minute = 0
+      let year: Int
+      if value.utf8.count == 4, let explicit = Int(value), (1000...9999).contains(explicit) {
+        year = explicit
+      } else {
+        let fields = value.split(separator: ":", omittingEmptySubsequences: false)
+        guard fields.count == 2, (1...2).contains(fields[0].utf8.count),
+          fields[1].utf8.count == 2, let h = Int(fields[0]), let m = Int(fields[1]),
+          (0..<24).contains(h), (0..<60).contains(m),
+          let y = horizon.year, let mo = horizon.month, let d = horizon.day,
+          let hh = horizon.hour, let mm = horizon.minute
+        else { return .distantPast }
+        hour = h
+        minute = m
+        year = (month, day, h, m) > (mo, d, hh, mm) ? y - 1 : y
+      }
+      let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+      guard let date = calendar.date(from: parts),
+        calendar.dateComponents(Self.fields, from: date) == parts
+      else { return .distantPast }
+      return date
+    }
+  }
+
+  static func unix(
+    _ data: Data, in folder: String = "", remaining: Int? = nil, clock: UnixClock = UnixClock()
+  ) throws -> [Entry] {
     guard let text = String(data: data, encoding: .utf8) else {
       throw Failure("Listagem sem UTF-8.")
     }
     var entries = [Entry]()
-    func dateParser(_ format: String) -> DateFormatter {
-      let f = DateFormatter()
-      f.locale = Locale(identifier: "en_US_POSIX")
-      f.dateFormat = format
-      f.defaultDate = Calendar.current.startOfDay(for: Date())
-      return f
-    }
-    let recent = dateParser("MMM d HH:mm")
-    let older = dateParser("MMM d yyyy")
     var times = [String: Date]()
     var rest = text[...]
     while !rest.isEmpty {
@@ -94,7 +138,7 @@ enum Listing {
         guard fields.count == 9, Int(field(1)) != nil else { throw bad }
       }
       let i = fields.count - 5
-      guard let size = Int64(field(i)), Int(field(i + 2)) != nil else { throw bad }
+      guard let size = Int64(field(i)), let day = Int(field(i + 2)) else { throw bad }
       let stamp = String(
         decoding: row[fields[i + 1].startIndex..<fields[i + 3].endIndex], as: UTF8.self)
       let start = row.index(after: fields[i + 3].endIndex)
@@ -105,7 +149,7 @@ enum Listing {
       if let cached = times[stamp] {
         modified = cached
       } else {
-        modified = (stamp.contains(":") ? recent : older).date(from: stamp) ?? .distantPast
+        modified = clock.parse(month: field(i + 1), day: day, value: field(i + 3))
         if times.count < 4096 { times[stamp] = modified }
       }
       entries.append(

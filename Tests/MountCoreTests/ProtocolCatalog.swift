@@ -13,6 +13,7 @@ func protocolCatalog() async throws {
   p.port = try #require(env["MOUNTLY_CATALOG_PORT"].flatMap(Int.init))
   p.allowPlain = true
   p.user = "fixture"
+  if p.kind == .sftp { p.known = try #require(env["MOUNTLY_TEST_HOSTS"]) }
   p.hideLocalDisk = true
   let count = try #require(env["MOUNTLY_CATALOG_COUNT"].flatMap(Int.init))
   let storage = try Storage(Account(p, secret: "test-only"), idleSeconds: 45)
@@ -39,6 +40,17 @@ func protocolCatalog() async throws {
   let found = try await storage.stat(last)
   #expect(found.size == 65536 && !found.directory)
   let listPeak = peak()
+  if let raw = env["MOUNTLY_CATALOG_FIRST"] {
+    let start = try #require(Int64(raw))
+    for (index, item) in listing.enumerated() {
+      let expected = Date(timeIntervalSince1970: Double(start + Int64(index) * 60))
+      if item.modified != expected {
+        Issue.record("Catalog date at \(index) was \(item.modified), expected \(expected)")
+        break
+      }
+    }
+    print("Catalog times checked", p.kind.rawValue, count)
+  }
   let expected = Data(repeating: 88, count: 65536)
   #expect(try await storage.read(last, entry: found, at: 0, count: 65536) == expected)
   print(

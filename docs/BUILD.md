@@ -1890,6 +1890,16 @@ O índice usa [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/AP
 
 ### Catálogos grandes
 
+Para conferir o ano e o minuto de cada item no FTP e SFTP, gere 30 mil horários distintos. O servidor e o cliente do teste usam UTC para evitar ambiguidade na volta do horário de verão. A primeira execução compila os testes em modo otimizado. O arquivo final de 64 KiB deve ser legível e ter o conteúdo esperado. Remova `--vary-dates` para comparar com uma data repetida.
+
+```sh
+.build-fixtures/bin/python scripts/catalog_lab.py --kind FTP --count 30000 --vary-dates --repeat 3
+.build-fixtures/bin/python scripts/catalog_lab.py --kind SFTP --count 30000 --vary-dates --repeat 3 --skip-build
+swift test --filter unixListing
+```
+
+O teste de calendário fixa o instante e o fuso para reproduzir a meia-noite de 1º de janeiro, um servidor adiantado, fevereiro em anos bissextos e uma hora inexistente durante a troca de fuso. Nas listagens sem ano, o Mountly escolhe a ocorrência mais recente até 36 horas à frente do relógio de referência. A tolerância acomoda a diferença de calendário entre cliente e servidor. Uma data com ano explícito conserva o ano informado. Uma data impossível fica sem horário confiável. Os blocos do mesmo catálogo usam uma referência comum.
+
 Os comandos abaixo geram diretórios com 100 mil entradas. Os dois primeiros usam FTP e WebDAV em loopback. O modo `--short` simula espaço para somente mais 4.096 entradas no índice e verifica que o catálogo incompleto não ficou em cache.
 
 ```sh

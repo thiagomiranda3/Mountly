@@ -101,6 +101,7 @@ struct CatalogBody: Sendable {
       if let problem = stream.streamError { throw problem }
       guard stream.exhausted else { throw CatalogFile.damaged }
     } else {
+      let clock = Listing.UnixClock()
       var buffer = Data()
       for slice in slices {
         try Task.checkCancellation()
@@ -108,7 +109,7 @@ struct CatalogBody: Sendable {
         if let split = buffer.lastIndex(of: 10) {
           let block = Data(buffer[...split])
           buffer = Data(buffer[(split + 1)...])
-          try receive(Listing.unix(block, in: path))
+          try receive(Listing.unix(block, in: path, clock: clock))
         }
         guard buffer.count <= 65_536 else { throw Failure(L("Formato de listagem incompatível.")) }
       }

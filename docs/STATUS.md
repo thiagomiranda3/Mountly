@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 317
+
+**[M318 · Datas sem ano em FTP, FTPS e SFTP](BUILD.md#catálogos-grandes).** Em 1º de janeiro de 2027, a listagem `Dec 31 23:55` de São Paulo era interpretada como 1º de janeiro de 2028 às 02h55 UTC. Agora corresponde a 1º de janeiro de 2027 às 02h55 UTC. A comparação de revisões continua exigindo a data completa disponível e os nomes remotos originais. A correção usa uma referência por listagem, inclusive no catálogo em blocos, sem tráfego adicional.
+
+Num ensaio isolado em modo otimizado com 30 mil linhas e conferência de nomes, a mediana de 12 medições alternadas por versão foi de 1.481 para 66,5 ms com horários distintos. Com um horário repetido, passou de 46,9 para 49,8 ms. O pico mediano de memória dos três processos por versão foi de 43,7 para 21,5 MiB. Esses valores medem o processamento local, sem o servidor nem a montagem. O laboratório com servidores locais também confere a data de cada entrada e os bytes do último arquivo.
+
+Em modo otimizado, o FTP listou 30 mil horários distintos em 105 a 117 ms nas três execuções. No SFTP, as duas listagens levaram 475 e 713 ms, incluindo 344 e 550 ms para o servidor percorrer os registros. Os testes usam UTC nas duas pontas. Uma hora sem fuso continua ambígua quando servidor e cliente estão em zonas diferentes. A tentativa de listar as mesmas 30 mil entradas com limite de 4.096 no SFTP terminou sem guardar resultados parciais.
+
 ### Compilação 316
 
 **[M310 e M311 · Da prévia à edição](BUILD.md#atalhos-em-uma-janela-do-finder).** Na janela do Finder, a Visualização Rápida no SFTP provocou duas tentativas de abrir para escrita durante leituras incompletas. Ambas receberam 412 sem token. A cópia do Mac para o S3, do S3 para o SFTP e do SFTP de volta ao Mac terminou com os mesmos 2.097.167 bytes nas quatro pontas. A conferência após a ejeção também passou. O menu registra o bloqueio no histórico e mantém qualquer aviso de envio interrompido com sua cópia recuperável. O ensaio do menu passou em português e inglês.
