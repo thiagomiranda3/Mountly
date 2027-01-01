@@ -92,7 +92,12 @@ func diskLifecycle() async throws {
     }
     print("Lifecycle", stage, "passed")
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point, owner: bridge)
+  #if LEGACY_DISK
+    // The fixture is also compiled against the 0.7 checkout.
+    try await Mount.ejectImage(point)
+  #else
+    try await Mount.ejectImage(point, owner: bridge)
+  #endif
   bridge.stop()
   rmdir(point.path)
 }
