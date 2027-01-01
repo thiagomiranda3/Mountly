@@ -144,6 +144,53 @@
         ).interrupted(warning)
         try capture(
           notice.frame(width: 304).padding(), bridge.isLocal ? "local-failure" : "network-failure")
+        if !bridge.isLocal {
+          let attentionBefore = model.menuNeedsAttention
+          guard model.readIssues[id] == nil else { throw Failure("Unexpected read warning") }
+          meter.failAttributeReadForTesting(paths[0])
+          for _ in 0..<60 where model.readIssues[id] == nil {
+            try await Task.sleep(for: .milliseconds(15))
+          }
+          guard let issue = model.readIssues[id], issue.filename == paths[0], issue.attributes,
+            model.menuNeedsAttention, issue.id == meter.interruption?.id,
+            try await model.finderState(id, bridge: bridge, paths: paths) == [.failure, .none]
+          else { throw Failure("Missing Finder or menu attribute warning") }
+          try capture(Panel(model: model), "network-attribute-menu")
+          try capture(
+            Panel(model: model).transfers.frame(width: 368),
+            "network-attribute-transfers")
+          try capture(
+            SystemReads(name: bridge.storage.profile.name, meter: meter).interrupted(issue)
+              .frame(width: 304).padding(),
+            "network-attribute-warning")
+          guard let other = model.bridges[ids[0]]?.storage.readActivity else {
+            throw Failure("Missing second disk")
+          }
+          other.failAttributeReadForTesting(paths[1])
+          for _ in 0..<60 where model.readIssues[ids[0]] == nil {
+            try await Task.sleep(for: .milliseconds(15))
+          }
+          let panel = Panel(model: model)
+          guard let second = model.readIssues[ids[0]],
+            panel.warningProfiles(startingWith: id).map(\.id) == [id, ids[0]],
+            panel.warningProfiles(startingWith: ids[0]).map(\.id) == [ids[0], id]
+          else { throw Failure("The selected volume should appear first") }
+          meter.dismiss(issue.id)
+          for _ in 0..<60 where model.readIssues[id] != nil {
+            try await Task.sleep(for: .milliseconds(15))
+          }
+          guard model.menuNeedsAttention, model.readIssues[ids[0]]?.id == second.id else {
+            throw Failure("Dismissing one warning also dismissed another")
+          }
+          other.dismiss(second.id)
+          for _ in 0..<60 where model.readIssues[ids[0]] != nil {
+            try await Task.sleep(for: .milliseconds(15))
+          }
+          guard model.readIssues.isEmpty, model.menuNeedsAttention == attentionBefore,
+            try await model.finderState(id, bridge: bridge, paths: paths) == blank
+          else { throw Failure("Stale Finder or menu attribute warning") }
+          print("PASS menu and Finder attribute warning, exact path and dismissal")
+        }
         print("PASS mounted read activity", bridge.isLocal, contents.count, reading.total.bytes)
       }
     }

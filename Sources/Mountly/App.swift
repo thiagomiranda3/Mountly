@@ -87,6 +87,7 @@ struct Panel: View {
   @State private var editing: Account?
   @State private var exploring: Storage?
   @State private var activity = false
+  @State private var selectedRead: UUID?
   private struct Detail {
     let summary: Summary
     var list: OfflineSelectionReference?
@@ -132,7 +133,7 @@ struct Panel: View {
           self.detail = nil
         }
       } else if activity {
-        transfers
+        transfers.onDisappear { selectedRead = nil }
       } else {
         home.task(id: opening?.id) { [opening] in
           if let opening { await open(opening) }
@@ -450,6 +451,19 @@ struct Panel: View {
         Button(L("Cancelar")) { opening = nil }.controlSize(.small)
       }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
+      if let issue = model.readIssues[id] {
+        Button {
+          selectedRead = id
+          activity = true
+        } label: {
+          Label(
+            [issue.title, issue.filename].compactMap { $0 }.joined(separator: " · "),
+            systemImage: "exclamationmark.triangle")
+            .lineLimit(2).truncationMode(.middle)
+        }
+        .buttonStyle(.link).font(.caption).foregroundStyle(.orange)
+        .help(L("Transferências"))
+      }
       if model.unconfirmed[id] != nil {
         Button(L("Conferir ejeção")) { Task { await model.recheckEjection(id) } }
           .buttonStyle(.link).font(.caption).disabled(model.checkingEjections.contains(id))
@@ -464,6 +478,25 @@ struct Panel: View {
       }
     }.padding(8)
   }
+  func warningProfiles(startingWith selected: UUID?) -> [Summary] {
+    var profiles = model.profiles.filter { model.readIssues[$0.id] != nil }
+    if let selected, let index = profiles.firstIndex(where: { $0.id == selected }), index > 0 {
+      let first = profiles.remove(at: index)
+      profiles.insert(first, at: 0)
+    }
+    return profiles
+  }
+  private var readWarnings: some View {
+    ForEach(warningProfiles(startingWith: selectedRead)) { p in
+      if let issue = model.readIssues[p.id], let bridge = model.bridges[p.id] {
+        SystemReads(
+          name: p.name, meter: bridge.storage.readActivity,
+          readOnlyDisk: bridge.isLocal && bridge.edits == nil
+        ).interrupted(issue)
+      }
+    }
+  }
+
   var transfers: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
@@ -472,6 +505,7 @@ struct Panel: View {
           Text(L("Transferências")).font(.headline)
         }
         Divider()
+        if !model.readIssues.isEmpty { readWarnings }
         if let message = model.alert {
           HStack {
             Text(message).font(.caption).foregroundStyle(.orange)
@@ -505,7 +539,9 @@ struct Panel: View {
         if !model.copyQueue.isEmpty {
           CopyQueueSection(model: model)
         }
-        if model.transfers.isEmpty && model.copies.isEmpty && model.copyQueue.isEmpty {
+        if model.transfers.isEmpty && model.copies.isEmpty && model.copyQueue.isEmpty
+          && model.readIssues.isEmpty
+        {
           Text(L("Nenhuma transferência gerenciada pelo Mountly.")).foregroundStyle(.secondary)
         }
         VStack(spacing: 0) {

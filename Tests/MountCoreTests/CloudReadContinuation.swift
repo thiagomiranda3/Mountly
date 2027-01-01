@@ -36,7 +36,18 @@
     let tool = root.appending(path: "reader")
     let bytes = root.appending(path: "payload")
     let kind = try #require(service.rcloneType)
-    let original = Data(repeating: 0xD5, count: 98_307)
+    // Only a valid AppleDouble under the matching sidecar name should
+    // point a failed continuation at the document shown in Finder.
+    let name = service == .dropbox ? "Test.bin" : "._Test.bin"
+    let attributes = service == .drive
+    var original = Data(repeating: 0xD5, count: 98_307)
+    if service != .onedrive {
+      let header = checkpointSample()
+      original.replaceSubrange(0..<header.count, with: header)
+      withUnsafeBytes(of: UInt32(original.count - 3810).bigEndian) {
+        original.replaceSubrange(46..<50, with: $0)
+      }
+    }
     let script = #"""
       #!/bin/sh
       set -eu
@@ -45,8 +56,13 @@
         *"listremotes --json --exact --name sample")
           printf '%s' '[{"name":"sample","type":"\#(kind)"}]';;
         *"lsjson --no-mimetype sample:")
-          printf '%s' '[{"Name":"Test.bin","IsDir":false,"Size":\#(original.count),"ModTime":"2025-09-02T09:00:00Z"}]';;
-        *"cat --offset 0 --count \#(original.count) --buffer-size 128K sample:Test.bin")
+          if [ -f missing ]; then printf '[]'; exit 0; fi
+          if [ -f newer ]; then
+            printf '%s' '[{"Name":"\#(name)","IsDir":false,"Size":\#(original.count),"ModTime":"2025-09-02T09:00:01Z"}]'
+            exit 0
+          fi
+          printf '%s' '[{"Name":"\#(name)","IsDir":false,"Size":\#(original.count),"ModTime":"2025-09-02T09:00:00Z"}]';;
+        *"cat --offset 0 --count \#(original.count) --buffer-size 128K sample:\#(name)")
           exec /bin/cat payload;;
         *) exit 1;;
       esac
@@ -64,13 +80,39 @@
     let client = try await NetworkVolume(storage, logs: root.appending(path: "journal"))
     defer { client.stop() }
     let headers = try await client.checkCloudContinuation(
-      "Test.bin", original: original, offset: 81_929)
+      name, original: original, offset: 81_929)
     var changed = original
     changed[18] ^= 1
     try changed.write(to: bytes, options: .atomic)
-    let refusal = try await client.call("GET", "Test.bin", headers)
+    let refusal = try await client.call("GET", name, headers)
     #expect(refusal.status == 412 && refusal.data.isEmpty)
-    let write = try await client.call("PUT", "Test.bin", [:], data: original)
+    let warning = try #require(storage.readActivity.interruption)
+    let visible = attributes ? "Test.bin" : name
+    #expect(warning.attributes == attributes)
+    #expect(warning.filename == visible && warning.matches(visible))
+    #expect(!warning.matches("Other/" + visible))
+    if attributes {
+      storage.readActivity.dismiss(warning.id)
+      // A peer can also change the date or delete the sidecar. These
+      // failures occur before the download is started.
+      try Data().write(to: root.appending(path: "newer"), options: .withoutOverwriting)
+      let different = try await client.call("GET", name, headers)
+      #expect(different.status == 412 && different.data.isEmpty)
+      let changedDate = try #require(storage.readActivity.interruption)
+      #expect(
+        changedDate.attributes && changedDate.matches(visible) && changedDate.cause == .changed)
+      storage.readActivity.dismiss(changedDate.id)
+      try Data().write(to: root.appending(path: "missing"), options: .withoutOverwriting)
+      let gone = try await client.call("GET", name, headers)
+      #expect(gone.status == 404 && gone.data.isEmpty)
+      let missing = try #require(storage.readActivity.interruption)
+      #expect(missing.attributes && missing.matches(visible) && missing.cause == .missing)
+      storage.readActivity.dismiss(missing.id)
+      storage.resetSession()
+      _ = try await client.call("GET", name, headers)
+      #expect(storage.readActivity.interruption == nil)
+    }
+    let write = try await client.call("PUT", name, [:], data: original)
     #expect([403, 405].contains(write.status))
     #expect(try Data(contentsOf: bytes) == changed)
   }

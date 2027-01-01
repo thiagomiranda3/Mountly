@@ -177,3 +177,23 @@ import Testing
   meter.endPreparation(newJob)
   #expect(meter.preparations.isEmpty)
 }
+
+@Test func readIssueDoesNotDeduplicateAnAttributeFailureAsAContentFailure() throws {
+  let meter = ReadActivity()
+  let now = Date()
+  let target = "Private/Ticket.txt"
+  let stale = Failure("Test", 412)
+  meter.failed(target, error: stale, date: now)
+  let first = try #require(meter.interruption)
+  #expect(!first.attributes)
+  meter.failed(target, error: stale, date: now, attributes: true)
+  let metadata = try #require(meter.interruption)
+  #expect(metadata.attributes && metadata.id != first.id && metadata.matches(target))
+  #expect(metadata.filename == "Ticket.txt" && !metadata.matches("Other/Ticket.txt"))
+  meter.failed(target, error: stale, date: now, attributes: true)
+  #expect(meter.interruption?.id == metadata.id)
+  meter.dismiss(first.id)
+  #expect(meter.interruption?.id == metadata.id)
+  meter.retire()
+  #expect(meter.interruption == nil)
+}

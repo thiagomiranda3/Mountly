@@ -1986,3 +1986,7 @@
 "A pasta mudou." = "The folder changed.";
 "Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão." = "Could not verify the tags. Check the document and the attributes of each version.";
 "Confira os atributos · " = "Check attributes · ";
+"Leitura de atributos interrompida" = "Attribute read interrupted";
+"A cópia pode estar sem etiquetas ou outros atributos. Preserve o original." = "The copy may be missing tags or other attributes. Keep the original.";
+"Confira a versão dos atributos na origem e faça uma nova cópia com outro nome." = "Check the attributes at the source and copy again under a different name.";
+"Os atributos não foram encontrados na origem. Confira se há uma versão anterior." = "The attributes were missing at the source. Check for an earlier version.";

@@ -1986,3 +1986,7 @@
 "A pasta mudou." = "A pasta mudou.";
 "Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão." = "Não foi possível confirmar as etiquetas. Confira o documento e os atributos de cada versão.";
 "Confira os atributos · " = "Confira os atributos · ";
+"Leitura de atributos interrompida" = "Leitura de atributos interrompida";
+"A cópia pode estar sem etiquetas ou outros atributos. Preserve o original." = "A cópia pode estar sem etiquetas ou outros atributos. Preserve o original.";
+"Confira a versão dos atributos na origem e faça uma nova cópia com outro nome." = "Confira a versão dos atributos na origem e faça uma nova cópia com outro nome.";
+"Os atributos não foram encontrados na origem. Confira se há uma versão anterior." = "Os atributos não foram encontrados na origem. Confira se há uma versão anterior.";

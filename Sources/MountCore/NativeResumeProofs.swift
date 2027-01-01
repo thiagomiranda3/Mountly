@@ -11,6 +11,7 @@ struct NativeResumeProofs {
     let entry: Entry
     let session: UInt64
     let digest: Data
+    let attributes: Bool
     let until: ContinuousClock.Instant
 
     var identity: UInt64 {
@@ -30,11 +31,12 @@ struct NativeResumeProofs {
 
   mutating func observed(
     _ path: String, entry: Entry, session: UInt64, digest: Data,
-    now: ContinuousClock.Instant = .now
+    attributes: Bool = false, now: ContinuousClock.Instant = .now
   ) {
     guard !entry.directory, entry.size > 1, digest.count == 32 else { return }
     let next = Proof(
-      path: path, entry: entry, session: session, digest: digest, until: now + .seconds(600))
+      path: path, entry: entry, session: session, digest: digest, attributes: attributes,
+      until: now + .seconds(600))
     if let old = current.removeValue(forKey: path) ?? previous.removeValue(forKey: path),
       old.digest != digest || !old.path.utf8.elementsEqual(path.utf8)
         || old.entry.modified.timeIntervalSince1970.rounded(.down)
@@ -51,13 +53,31 @@ struct NativeResumeProofs {
     current[path] = next
   }
 
+  private func recent(
+    _ path: String, session: UInt64, now: ContinuousClock.Instant
+  ) -> Proof? {
+    guard let proof = current[path] ?? previous[path], proof.until > now,
+      proof.path.utf8.elementsEqual(path.utf8), proof.session == session,
+      !retired.contains(proof.identity)
+    else { return nil }
+    return proof
+  }
+
+  // Only for routing a read warning. The original date cannot authorize
+  // bytes and may still identify a failed read after a peer changed the file.
+  func attributeDate(
+    _ path: String, session: UInt64, now: ContinuousClock.Instant = .now
+  ) -> Date? {
+    guard let proof = recent(path, session: session, now: now), proof.attributes else { return nil }
+    return proof.entry.modified
+  }
+
   func expected(
     _ path: String, entry: Entry, session: UInt64, now: ContinuousClock.Instant = .now
   ) -> Data? {
-    guard let proof = current[path] ?? previous[path], proof.until > now,
-      proof.path.utf8.elementsEqual(path.utf8), proof.session == session,
-      proof.entry == entry, !retired.contains(proof.identity)
-    else { return nil }
+    guard let proof = recent(path, session: session, now: now), proof.entry == entry else {
+      return nil
+    }
     return proof.digest
   }
 }

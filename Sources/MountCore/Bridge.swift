@@ -229,7 +229,7 @@ package final class Bridge: @unchecked Sendable {
     _ io: HTTP, request: HTTP.Request, arrival: NativeReadFlights.Ticket?
   ) async {
     var upload = FinderWrites.Attempt()
-    var activeRead: (path: String, session: UInt64)?
+    var activeRead: (path: String, session: UInt64, attributes: Bool)?
     var nativeGET = false
     var checkedProbe = false
     do {
@@ -348,6 +348,17 @@ package final class Bridge: @unchecked Sendable {
       case "GET", "HEAD":
         let token = readSession
         let checkpoint = write ? writes.checkpoints.value(path, session: token) : nil
+        // A failed AppleDouble continuation can go unnoticed by the
+        // caller. Route the warning even if the fresh lookup itself fails.
+        // An arbitrary file starting with "._" is not enough evidence.
+        if tracked, webDAVFS, checkpoint == nil, let validator = h["if-range"],
+          let raw = h["range"], raw.hasPrefix("bytes="), raw.hasSuffix("-"),
+          let document = FinderAtomicCompanion.main(path),
+          let date = nativeReads.attributeDate(path, session: token),
+          validator == io.responseDate.string(from: date)
+        {
+          activeRead = (document, token, true)
+        }
         let e: Entry
         if let checkpoint { e = checkpoint.entry } else { e = try await requestedEntry() }
         try storage.checkReadSession(token)
@@ -379,6 +390,7 @@ package final class Bridge: @unchecked Sendable {
         } else {
           // A full 200 in place of a native range would start at the wrong byte.
           if nativeRange {
+            if activeRead?.attributes == true { throw Failure(L("Destino modificado."), 412) }
             try await io.respond(412)
             return
           }
@@ -417,7 +429,7 @@ package final class Bridge: @unchecked Sendable {
           if let receipt { writes.versions?.endRead(receipt, success: complete) }
         }
         if request.method == "GET" && !range.isEmpty {
-          activeRead = (path, token)
+          if activeRead == nil { activeRead = (path, token, false) }
           // Demo's virtual 100 GiB of zeros have no upstream dependency.
           if tracked {
             try await nativeReads.send(
@@ -518,7 +530,8 @@ package final class Bridge: @unchecked Sendable {
       // and consuming its whole PROPFIND. Never reuse a failed stream.
       if status != 404 || !checkedProbe || io.sent { io.reusable = false }
       if let activeRead, activeRead.session == storage.sessionGeneration {
-        storage.readActivity.failed(activeRead.path, error: error)
+        storage.readActivity.failed(
+          activeRead.path, error: error, attributes: activeRead.attributes)
       }
       if io.method == "PUT" { writes.report(error, attempt: upload) }
       if !io.sent {

@@ -2,6 +2,17 @@
 
 O disco de edição, o diário de envios e o servidor podem conter versões diferentes. Antes de tentar corrigir uma delas, pause o envio automático e feche os documentos. Salve o que ainda estiver aberto em outra pasta do Mac. Escolha sempre um destino novo fora do volume montado.
 
+## Leitura interrompida pelo Finder
+
+Clique no aviso laranja da conexão. Ele abre **Transferências** com a última falha desse volume no início da lista. Se aparecer **Leitura de atributos interrompida**, o arquivo local pode ter o conteúdo esperado e mesmo assim estar sem etiquetas, atributos personalizados ou recursos usados pelo aplicativo.
+
+1. Preserve o original e eventuais edições feitas nos dois lados. Não mova nem apague a origem ao conferir uma cópia.
+2. Confira o arquivo na origem. Se a conexão caiu, restabeleça o acesso. Se os atributos sumiram na origem, procure uma [versão anterior](#etiquetas-após-salvar).
+3. Copie o arquivo para outra pasta local vazia e abra a cópia no aplicativo. Confira também as etiquetas no Finder. Comparar só o tamanho ou o conteúdo do arquivo principal não verifica os atributos.
+4. Use o botão de fechar do aviso para dispensá-lo. Isso não altera o arquivo nem resolve pendências de envio.
+
+O sinal aparece quando o Mountly identifica uma falha de leitura. O Finder decide o que fazer no destino e pode deixar de copiar um atributo sem enviar esse pedido ao Mountly.
+
 ## Conflito ao copiar ou mover pelo Finder
 
 1. Se o arquivo ainda estiver aberto, salve uma cópia no Mac com um nome novo. Mantenha o original quando ele ainda estiver disponível.

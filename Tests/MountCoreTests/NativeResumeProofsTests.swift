@@ -61,3 +61,18 @@ import Testing
   #expect(proofs.expected("0/File", entry: file, session: 1) == nil)
   #expect(proofs.expected("140/File", entry: file, session: 1) == digest)
 }
+
+@Test func nativeResumeAttributeWarningRequiresRecentUnambiguousEvidence() {
+  let time = ContinuousClock.now
+  let file = Entry(name: "._Budget", size: 512)
+  let bytes = Data(repeating: 8, count: 32)
+  var proofs = NativeResumeProofs()
+  let path = "Team/._Budget"
+  proofs.observed(path, entry: file, session: 5, digest: bytes, attributes: true, now: time)
+  #expect(proofs.attributeDate(path, session: 5, now: time) == file.modified)
+  #expect(proofs.attributeDate(path, session: 6, now: time) == nil)
+  #expect(proofs.attributeDate("Other/._Budget", session: 5, now: time) == nil)
+  #expect(proofs.attributeDate(path, session: 5, now: time + .seconds(600)) == nil)
+  proofs.observed(path, entry: file, session: 5, digest: Data(repeating: 9, count: 32), now: time)
+  #expect(proofs.attributeDate(path, session: 5, now: time) == nil)
+}

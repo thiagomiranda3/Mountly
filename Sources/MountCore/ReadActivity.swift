@@ -47,6 +47,7 @@ package final class ReadActivity: Sendable {
     package let date: Date
     package let filename: String?
     package let cause: Cause
+    package let attributes: Bool
 
     fileprivate let pathID: Data?
 
@@ -56,7 +57,10 @@ package final class ReadActivity: Sendable {
       return pathID == Data(SHA256.hash(data: Data(path.utf8)))
     }
 
-    package init(date: Date, filename: String?, cause: Cause, path: String? = nil) {
+    package init(
+      date: Date, filename: String?, cause: Cause, path: String? = nil, attributes: Bool = false
+    ) {
+      self.attributes = attributes
       pathID = filename == nil ? nil : path.map { Data(SHA256.hash(data: Data($0.utf8))) }
       self.date = date
       self.filename = filename
@@ -211,7 +215,7 @@ package final class ReadActivity: Sendable {
 
   package var interruption: Interruption? { state.withLock { $0.interruption } }
 
-  func failed(_ path: String?, error: Error, date: Date = .now) {
+  func failed(_ path: String?, error: Error, date: Date = .now, attributes: Bool = false) {
     // NWConnection errors belong to the local consumer. Finder closes
     // speculative requests during seeks and cancellations. Only surface
     // a known Mountly source failure. Never retain a URL or server message.
@@ -229,9 +233,11 @@ package final class ReadActivity: Sendable {
     if let path, path.utf8.count <= 4096, let leaf = path.remoteName {
       if validComponent(leaf) { name = leaf }
     }
-    let item = Interruption(date: date, filename: name, cause: cause, path: path)
+    let item = Interruption(
+      date: date, filename: name, cause: cause, path: path, attributes: attributes)
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
       if let last = value.interruption, last.cause == cause, last.pathID == item.pathID,
+        last.attributes == attributes,
         (last.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8),
         abs(date.timeIntervalSince(last.date)) < 1
       {
@@ -288,6 +294,10 @@ package final class ReadActivity: Sendable {
   }
 
   #if DEBUG || MOUNTLY_BENCH
+    package func failAttributeReadForTesting(_ path: String) {
+      failed(path, error: Failure("Test", 412), attributes: true)
+    }
+
     var listenerCount: Int { state.withLock { $0.listeners.count } }
   #endif
 

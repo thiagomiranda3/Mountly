@@ -187,6 +187,24 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   }
   private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
+  @Published private(set) var readIssues = [UUID: ReadActivity.Interruption]()
+  private var readObservers = [UUID: AnyCancellable]()
+
+  // Most reads are speculative or invisible to the user. Only a failure
+  // or its dismissal should update the menu bar, never normal progress.
+  private func observeReadIssues(_ id: UUID, bridge: Bridge) {
+    let events = bridge.storage.readActivity.warningEvents()
+    if let current = bridge.storage.readActivity.interruption { readIssues[id] = current }
+    let watcher = Task { @MainActor [weak self, weak bridge] in
+      for await _ in events {
+        guard !Task.isCancelled, let self, let bridge, self.bridges[id] === bridge else { return }
+        let current = bridge.storage.readActivity.interruption
+        if self.readIssues[id]?.id != current?.id { self.readIssues[id] = current }
+      }
+    }
+    readObservers[id] = AnyCancellable { watcher.cancel() }
+  }
+
   @Published private(set) var unconfirmed: [UUID: Mount.Unconfirmed] = [:]
   @Published private(set) var checkingEjections = Set<UUID>()
   var wifi: WiFiMonitor?
@@ -266,7 +284,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   private(set) var unavailableJournals = Set<UUID>()
   func pendingGeneration(_ id: UUID) -> UInt64 { pendingGenerations[id, default: 0] }
   var menuNeedsAttention: Bool {
-    profileIssue != nil || !issues.isEmpty || !unavailableJournals.isEmpty
+    profileIssue != nil || !issues.isEmpty || !readIssues.isEmpty || !unavailableJournals.isEmpty
       || pending.values.contains { $0 > 0 }
       || automaticStatus.values.contains {
         if case .paused(.some) = $0 { return true }
@@ -673,6 +691,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
         // A path change *during* the system call must never hide a live
         // disk or cause a second attach. Keep it available for review.
         bridges[id] = bridge
+        observeReadIssues(id, bridge: bridge)
         endOpening(observation)
         mounts[id] = url
         let changed = session != storage.sessionGeneration
@@ -1033,6 +1052,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     dropQueuedCopies(id)
     copies[id]?.control.cancel()
     secondaryCopies[id]?.control.cancel()
+    readObservers[id] = nil
+    if readIssues[id] != nil { readIssues[id] = nil }
     if let bridge = bridges.removeValue(forKey: id) {
       if pending == nil {
         bridge.storage.resetSession()

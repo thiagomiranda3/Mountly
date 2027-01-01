@@ -232,6 +232,10 @@ final class NativeReadDelivery: Sendable {
     return result
   }
 
+  func attributeDate(_ path: String, session: UInt64) -> Date? {
+    state.withLock { $0.proofs.attributeDate(path, session: session) }
+  }
+
   func stop() {
     let pending = updating(nil) { value in
       value.stopped = true
@@ -368,9 +372,13 @@ final class NativeReadDelivery: Sendable {
           // Bind the representation before revealing the first byte.
           // A disconnected 200 may already have populated a prefix.
           let digest = stage.digest
+          let attributes =
+            entry.name.hasPrefix("._")
+            && FinderAtomicCompanion.recognizes(data, size: entry.size)
           try state.withLock { value in
             guard !value.stopped else { throw CancellationError() }
-            value.proofs.observed(path, entry: entry, session: session, digest: digest)
+            value.proofs.observed(
+              path, entry: entry, session: session, digest: digest, attributes: attributes)
           }
         }
         try await io.respond(status, fields, length: range.count)

@@ -1,6 +1,12 @@
 import MountCore
 import SwiftUI
 
+extension ReadActivity.Interruption {
+  var title: String {
+    attributes ? L("Leitura de atributos interrompida") : L("Leitura interrompida")
+  }
+}
+
 /// The system may be previewing, copying or indexing. A file size is not
 /// a progress target for these reads and the destination is unknown.
 struct SystemReads: View {
@@ -9,7 +15,6 @@ struct SystemReads: View {
   var readOnlyDisk = false
   var supportsVerifiedCopy = true
   @State private var sample: ReadActivity.Snapshot?
-  @State private var issue: ReadActivity.Interruption?
   @State private var preparations = [ReadActivity.Preparation]()
   @State private var showingPreparation = false
 
@@ -89,6 +94,10 @@ struct SystemReads: View {
 
   private func guidance(_ issue: ReadActivity.Interruption) -> String {
     switch issue.cause {
+    case .changed where issue.attributes:
+      L("Confira a versão dos atributos na origem e faça uma nova cópia com outro nome.")
+    case .missing where issue.attributes:
+      L("Os atributos não foram encontrados na origem. Confira se há uma versão anterior.")
     case .changed:
       readOnlyDisk
         ? L(
@@ -111,7 +120,7 @@ struct SystemReads: View {
   func interrupted(_ issue: ReadActivity.Interruption) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       HStack {
-        Label(L("Leitura interrompida"), systemImage: "exclamationmark.triangle")
+        Label(issue.title, systemImage: "exclamationmark.triangle")
           .font(.subheadline.bold()).foregroundStyle(.orange)
         Spacer()
         Text(issue.date, style: .time).font(.caption).foregroundStyle(.secondary)
@@ -125,6 +134,10 @@ struct SystemReads: View {
       }
       Text([name, issue.filename].compactMap { $0 }.joined(separator: " · "))
         .lineLimit(1).truncationMode(.middle).font(.caption.bold())
+      if issue.attributes {
+        Text(L("A cópia pode estar sem etiquetas ou outros atributos. Preserve o original."))
+          .font(.caption).fixedSize(horizontal: false, vertical: true)
+      }
       Text(guidance(issue)).font(.caption).fixedSize(horizontal: false, vertical: true)
     }
     .padding(9).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
@@ -133,7 +146,6 @@ struct SystemReads: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let issue { interrupted(issue) }
       if showingPreparation && !preparations.isEmpty {
         preparing(preparations)
           .task(id: preparations) {
@@ -172,12 +184,10 @@ struct SystemReads: View {
     }
     .task(id: ObjectIdentifier(meter)) {
       sample = nil
-      issue = nil
       preparations = []
       for await _ in meter.events() {
         if Task.isCancelled { return }
         sample = meter.snapshot()
-        issue = meter.interruption
         preparations = meter.preparations
       }
     }

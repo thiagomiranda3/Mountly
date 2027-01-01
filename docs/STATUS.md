@@ -10,6 +10,24 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 277
+
+**[M311 · Avisos de leitura no menu](RECOVERY.md#leitura-interrompida-pelo-finder).** O ícone na barra de menus indica a última falha de leitura de cada volume montado. Um clique no aviso da conexão mostra o motivo no início de Transferências. A atualização usa os eventos de falha e dispensa da própria leitura. Não há consultas periódicas ao volume.
+
+Quando o macOS tenta retomar um AppleDouble por data, uma falha nessa leitura podia marcar apenas o arquivo oculto. O Mountly agora sinaliza o documento visível se a leitura anterior confirmou a estrutura dos atributos, o nome, a data e a sessão. O teste distinguiu um auxiliar legítimo de um arquivo comum de mesmo prefixo e de um arquivo com a mesma estrutura e nome não relacionado. Também cobriu mudança apenas no início, outra data, remoção por um segundo cliente e troca de sessão.
+
+Os testes em português e inglês conferiram o aviso no menu, a identificação exata do caminho no Finder e a dispensa do aviso. O arquivo de mesmo nome em outra pasta permaneceu sem marcação.
+
+O ensaio de repouso S3 usou a compilação otimizada com um, cinco e dez volumes de rede ocultos. Após o aquecimento, os três intervalos tiveram zero requisições, zero bytes de rede e zero conexões ativas no servidor de teste. A tabela mostra apenas o processo do aplicativo, sem os auxiliares do macOS.
+
+| Volumes | Intervalo (s) | CPU média | Memória física ao final |
+| ---: | ---: | ---: | ---: |
+| 1 | 47,8 | 0,018% | 28,1 MiB |
+| 5 | 47,7 | 0,046% | 28,9 MiB |
+| 10 | 123,6 | 0,097% | 29,4 MiB |
+
+Para reproduzir, rode `MOUNTLY_BENCH_COUNTS=1,5,10 MOUNTLY_BENCH_LOCAL=0 MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_LAST_SECONDS=120 .build-fixtures/bin/python scripts/idle_s3.py 45` no Mac. Outras baterias de teste estavam ativas na máquina. As 16 listagens iniciais ficaram fora dos intervalos ociosos.
+
 ### Compilação 276
 
 **[M308 · Reabrir um arquivo da nuvem](BUILD.md#retomar-leituras-da-nuvem-pelo-finder).** As montagens de rede de Google Drive, OneDrive e Dropbox usam a mesma conferência integral da [compilação 275](#compilação-275) ao retomar por data. Os três simuladores do rclone reproduziram a recusa indevida antes do ajuste. Depois dele, devolveram os 16.378 bytes corretos. A alteração de um único byte antes do intervalo, sem mudança na listagem, impediu a entrega nos três casos. As três tentativas de gravar foram bloqueadas.
