@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC35 · Em desenvolvimento
 
+### Compilação 314
+
+**[M311 · Recuperar um envio SFTP pelo aviso depois de ejetar](BUILD.md#recuperar-uma-gravação-interrompida-pelo-aviso).** O macOS devolveu sucesso ao copiar 3.145.752 bytes para a montagem. O servidor SFTP de teste tinha fechado a conexão depois de gravar 32 bytes no temporário. No destino ficou a criação vazia do Finder. O aviso mostrava a mensagem técnica em inglês mesmo com o menu em português. Agora explica que o envio ficou sem confirmação e o destino pode estar vazio ou incompleto. Os erros de autenticação e identidade SSH mantêm suas orientações próprias.
+
+No aplicativo empacotado em português e na compilação otimizada de laboratório em inglês, **Salvar cópia…** recuperou todos os bytes depois da ejeção. A conferência independente identificou o mesmo temporário de 32 bytes registrado na pendência e uma única tentativa de enviar o conteúdo. Ao dispensar o aviso e remontar, só o caminho do destino foi marcado como pendente. A segunda ejeção preservou a edição. Passaram os 1.027 testes Swift.
+
 ### Compilação 313
 
 **[M35 e M311 · Reconexão com a fila de rede ocupada](BUILD.md#troca-de-sessão-com-leituras-em-andamento).** A fila podia concluir a limpeza da sessão anterior depois da primeira leitura na nova conexão. Essa limpeza apagava o aviso da nova interrupção e zerava o progresso da leitura. A troca agora reinicia os indicadores junto com a sessão. Cada leitura leva a identificação dessa sessão até o envio dos bytes e dos erros, tanto nos volumes de rede quanto nos discos locais. O fechamento do transporte continua na fila. Quem acompanha os avisos recebe a atualização fora do bloqueio.

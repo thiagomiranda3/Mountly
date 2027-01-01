@@ -95,5 +95,6 @@
     try model.remove(id)
     ids.removeLast()
     print("PASS menu and Finder, both SFTP cuts, independent dismissal, retry and eject")
+    try await exerciseInterruptedSave(model, ids: &ids, folder: folder, template: p)
   }
 #endif

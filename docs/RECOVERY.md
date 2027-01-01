@@ -32,6 +32,8 @@ A partir da compilação 306, se aparecer **Salvar cópia…** no aviso, use o b
 
 O botão é para um arquivo individual cuja gravação falhou após a recepção dos dados. Documentos com atributos, pacotes, tentativas recusadas antes da recepção e registros incompletos precisam de revisão em **Ver pendências**. A exportação não reenvia nem descarta dados.
 
+**Se o SFTP não confirmar o envio**, mantenha o original e use **Salvar cópia…** mesmo que a cópia no Finder pareça ter terminado. Confira o tamanho e o conteúdo salvos antes de repetir a operação. O destino pode ter zero bytes e o servidor pode manter um arquivo temporário com só uma parte do conteúdo. Em **Ver pendências → Localizar no servidor**, compare os nomes. Um nome correspondente por si só não comprova a origem nem a integridade do arquivo. Preserve as versões até concluir a conferência.
+
 O **×** fecha só o aviso selecionado. A lista de pendências é independente. Confira **Ver pendências** mesmo que o aviso tenha sumido depois de um novo envio.
 
 1. Se o arquivo ainda estiver aberto, salve uma cópia no Mac com um nome novo. Mantenha o original quando ele ainda estiver disponível.

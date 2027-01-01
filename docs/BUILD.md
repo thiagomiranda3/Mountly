@@ -2659,6 +2659,14 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_MOUNTED_WARNINGS=1 \
 
 Com `MOUNTLY_WARNING_OPTIMIZED=1`, o binário usa a compilação otimizada do laboratório de desempenho. Sem essa opção, usa a de depuração. A imagem do painel fica em `.build/views/pt-BR/interrupted-reads.png`. Use `MOUNTLY_LANG=en` para conferir a versão em inglês. O teste fecha o aviso mais recente e verifica se o anterior continua acessível. Depois libera as leituras no servidor, copia os arquivos de novo e ejeta. A conferência independente exige os dois originais, as duas cópias completas e nenhum arquivo parcial.
 
+### Recuperar uma gravação interrompida pelo aviso
+
+O [mesmo comando](#avisos-de-leitura-no-aplicativo-empacotado) monta uma segunda pasta SFTP com gravação habilitada e proteção de exclusões. O cliente copia um arquivo sintético de 3.145.752 bytes para o volume. O servidor escreve 32 bytes do temporário e corta a conexão. O teste registra se a cópia local retornou um erro. Em ambos os casos exige uma única tentativa, um aviso associado ao documento e uma pendência verificada com todos os bytes.
+
+O app ejeta, consulta o nome registrado em **Localizar no servidor** e salva a imagem do menu em `.build/views/pt-BR/interrupted-save.png`. O ensaio escolhe um nome livre no lugar do usuário no painel de **Salvar cópia…** e verifica o original, o arquivo exportado e a pendência. Depois dispensa o aviso e remonta. Apenas o caminho do destino deve ter a marca de pendência. A segunda ejeção precisa preservar os dados.
+
+Em separado, o servidor confere o conteúdo do temporário pelo nome exato que o aplicativo leu no registro e verifica se apareceu um destino vazio. O teste só remove o registro em `TestPending` da conexão descartável. Os estados do servidor ficam restritos à pasta temporária do laboratório.
+
 ### Revalidar uma cópia do macOS
 
 Na bateria `continuation`, o cliente primeiro lê o arquivo inteiro. Outro escritor troca um byte que o pedido de retomada não inclui. O laboratório de FTP reaplica a mesma data às duas gravações em FTP, FTPS explícito e FTPS implícito. Nos outros três serviços o teste simula uma versão mais recente em cache. O pedido do volume com `If-Modified-Since` deve receber o conteúdo atual, inclusive o prefixo. Para um cliente HTTP comum, a [validação por data](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.3) permanece habilitada.

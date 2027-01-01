@@ -2055,3 +2055,4 @@
 "Outras leituras interrompidas" = "Outras leituras interrompidas";
 "Mais avisos de leitura" = "Mais avisos de leitura";
 "Há avisos anteriores fora desta lista. Confira também as cópias anteriores deste disco." = "Há avisos anteriores fora desta lista. Confira também as cópias anteriores deste disco.";
+"O SFTP não confirmou o envio. O arquivo no servidor pode estar vazio ou incompleto." = "O SFTP não confirmou o envio. O arquivo no servidor pode estar vazio ou incompleto.";

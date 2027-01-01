@@ -341,6 +341,14 @@ final class Remote {
             ),
           403)
       }
+      // CURLE_SSH is ambiguous. An unconfirmed upload can leave both
+      // an empty Finder destination and a remote stage. Report the risk
+      // without guessing how many bytes reached the server or retrying.
+      if sftp, upload != nil, rc == 79 || channel_interrupted(rc) != 0 {
+        throw Failure(
+          L("O SFTP não confirmou o envio. O arquivo no servidor pode estar vazio ou incompleto."), 502,
+          interrupted: channel_interrupted(rc) != 0)
+      }
       // A consumer closing a preview is not a source interruption.
       // Never infer that a command, upload or write verification can retry.
       let shortStream = sftp && method == "GET" && !listing && upload == nil && quote.isEmpty

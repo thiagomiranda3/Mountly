@@ -364,6 +364,19 @@ class InterruptedMoveServer(FaultServer):
         print("PASS two SFTP source read failures, retry", retry)
 
 
+class InterruptedSaveServer(InterruptedMoveServer):
+    """Limit the upload fault to this run's separate writable SFTP root."""
+    cuts = 0
+
+    def write(self, file_obj, offset, data):
+        if offset == 0 and data.startswith(b"fixture-interrupt-upload"):
+            if Path(os.fsdecode(file_obj.name)).parent.name != "Recovery-SFTP":
+                raise RuntimeError("Upload outside the disposable recovery folder")
+            type(self).cuts += 1
+            print("CUT SFTP during staged upload", flush=True)
+        return super().write(file_obj, offset, data)
+
+
 async def main():
     # Report only durations, never fixture paths, arguments or endpoints.
     timings = os.environ.get("MOUNTLY_FIXTURE_TIMINGS") == "1"
@@ -401,7 +414,7 @@ async def main():
         sftp_server = FaultServer
         warnings = os.getenv("MOUNTLY_MOUNTED_WARNINGS") == "1"
         if warnings:
-            sftp_server = InterruptedMoveServer
+            sftp_server = InterruptedSaveServer
             warning_dir = Path(tempfile.mkdtemp(prefix="mountly-warning-", dir=base))
             sftp_server.ready = warning_dir / "restored"
         elif gesture in ("source-outage", "source-resume"):
@@ -867,6 +880,8 @@ async def main():
             data = bytes(range(1, 256)) * 32768
             source = {"CutLocal.bin": b"Mac" + data, "CutRemote.bin": b"S3" + data[::-1]}
             put_disk(root / "Finder-SFTP", source)
+            destination = root / "Recovery-SFTP"
+            destination.mkdir()
             env.update(MOUNTLY_WARNING_PORT=str(ssh.get_port()), MOUNTLY_WARNING_FOLDER=str(warning_dir))
             await asyncio.to_thread(
                 subprocess.run, ["scripts/smoke.sh", env.get("MOUNTLY_LANG", "pt-BR")],
@@ -874,7 +889,17 @@ async def main():
             sftp_server.verify(True)
             if dict(observed_disk(root / "Finder-SFTP")) != source:
                 raise RuntimeError("Wrong SFTP files after retry")
-            if dict(observed_disk(warning_dir)) != {**source, "restored": b""}:
+            body = b"fixture-interrupt-upload" + bytes(range(256)) * 12288
+            stage = (warning_dir / "Stage.txt").read_bytes()
+            expected = {**source, "restored": b"", "Source.bin": body, "Recovered.bin": body, "Stage.txt": stage}
+            after = dict(observed_disk(destination))
+            if sftp_server.cuts != 1:
+                raise RuntimeError("Expected one attempted upload without automatic replay")
+            remaining = after.pop("Interrupted.bin", None)
+            if remaining not in (None, b"") or after != {stage.decode("utf-8"): body[:32]}:
+                raise RuntimeError("Unexpected destination or incorrect staging path after disconnect")
+            print("PASS SFTP pending stage matches 32 received bytes, placeholder", remaining == b"")
+            if dict(observed_disk(warning_dir)) != expected:
                 raise RuntimeError("Incomplete copy or extra files after retry")
             print("PASS SFTP originals and local copies after menu recovery",
                   sum(map(len, source.values())), "bytes")

@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG || MOUNTLY_BENCH
   import AppKit
   import MountCore
 
@@ -42,7 +42,9 @@
       continuation?.resume(returning: url)
     }
   }
+#endif
 
+#if DEBUG
   @MainActor func checkOfflineBatchExport(
     _ model: Manager, id: UUID, session: EditSession, batch: OfflineServerBatch, local: URL
   ) async throws {
