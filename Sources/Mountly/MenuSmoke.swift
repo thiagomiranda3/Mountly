@@ -274,13 +274,51 @@
         model.transfers[p.id] == nil
       else { throw Failure("Missing or duplicate refusal message") }
       try capture(Panel(model: model), "upload-refused")
-      model.changed(p.id, UploadEvent(id: UUID(), path: "Other.bin", stage: .confirmed))
+      let secondPath = "Outtakes/Original.bin"
+      model.changed(
+        p.id, UploadEvent(id: UUID(), path: secondPath, stage: .refused(L("Destino modificado."))))
+      guard let readWarning = model.saveWarnings[p.id]?.items.last,
+        model.saveWarnings[p.id]?.items.map(\.path) == [secondPath, path]
+      else {
+        throw Failure("Missing independent save warnings")
+      }
+      try capture(
+        SaveWarningList(model: model, selected: p.id).padding(16).frame(width: 368),
+        "upload-warnings")
+      let overlapping = UUID()
+      model.changed(p.id, UploadEvent(id: overlapping, path: path, stage: .receiving))
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .refused(reason)))
+      model.dismissSaveWarning(p.id, warning: readWarning.id)
+      model.changed(p.id, UploadEvent(id: overlapping, path: path, stage: .confirmed))
+      guard model.saveWarnings[p.id]?.items.count == 2 else {
+        throw Failure("A stale confirmation or dismissal hid a newer failure")
+      }
+      // Delayed events, including receipts from an older mount, have
+      // no authority over a failure for a different request or path.
+      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
+      let wrongFile = UUID()
+      model.changed(p.id, UploadEvent(id: wrongFile, path: "Third.bin", stage: .receiving))
+      model.changed(p.id, UploadEvent(id: wrongFile, path: path, stage: .confirmed))
+      guard model.saveWarnings[p.id]?.items.count == 2 else {
+        throw Failure("An unmatched receipt cleared the warning")
+      }
+      func confirm(_ name: String, provisional: Bool = false) {
+        let retry = UUID()
+        model.changed(p.id, UploadEvent(id: retry, path: name, stage: .receiving))
+        model.changed(
+          p.id, UploadEvent(id: retry, path: name, stage: .confirmed, provisional: provisional))
+      }
+      confirm(secondPath)
+      guard model.issues[p.id] == issue, model.menuNeedsAttention else {
+        throw Failure("A second file hid the first refusal")
+      }
+      confirm("Other.bin")
       guard model.issues[p.id] == issue else { throw Failure("Cleared an unrelated warning") }
-      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed, provisional: true))
+      confirm(path, provisional: true)
       guard model.issues[p.id] == issue, model.menuNeedsAttention else {
         throw Failure("Finder's empty file cleared a save warning")
       }
-      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
+      confirm(path)
       guard model.issues[p.id] == nil else { throw Failure("Stale refusal") }
       for (size, label) in [(Int64(1), L(" byte no servidor · ")), (131073, L(" bytes no servidor · "))] {
         model.changed(
@@ -321,10 +359,21 @@
       }
       await model.waitForPending()
       model.applyPending([.init(p.id, 1)])
-      model.changed(p.id, UploadEvent(id: UUID(), path: path, stage: .confirmed))
+      confirm(path)
       guard model.issues[p.id] == nil, model.menuNeedsAttention else {
         throw Failure("A confirmed save concealed another local recovery")
       }
+      model.changed(p.id, UploadEvent(id: UUID(), path: secondPath, stage: .refused(reason)))
+      guard let last = model.saveWarnings[p.id]?.items.first else {
+        throw Failure("Missing warning to review")
+      }
+      model.dismissSaveWarning(p.id, warning: last.id)
+      guard model.saveWarnings[p.id] == nil, model.issues[p.id] == nil,
+        model.pending[p.id] == 1, model.menuNeedsAttention
+      else {
+        throw Failure("Dismissing a warning disturbed recovery or left an old issue")
+      }
+      print("PASS two save warnings, late confirmation, dismissal and pending recovery")
       model.applyPending([.init(p.id, nil)])
       guard model.menuNeedsAttention else { throw Failure("Unavailable recovery hidden") }
       model.applyPending([.init(p.id, 0)])

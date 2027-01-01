@@ -33,6 +33,7 @@ extension TransferRate {
 
 struct UploadProgress {
   let path: String
+  let started = ContinuousClock.now
   var done: Int64 = 0, total: Int64 = 0
   var rate = TransferRate()
   var status = L("Recebendo…")

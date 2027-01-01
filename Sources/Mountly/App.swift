@@ -88,6 +88,7 @@ struct Panel: View {
   @State private var exploring: Storage?
   @State private var activity = false
   @State private var selectedRead: UUID?
+  @State private var selectedSave: UUID?
   private struct Detail {
     let summary: Summary
     var list: OfflineSelectionReference?
@@ -133,7 +134,10 @@ struct Panel: View {
           self.detail = nil
         }
       } else if activity {
-        transfers.onDisappear { selectedRead = nil }
+        transfers.onDisappear {
+          selectedRead = nil
+          selectedSave = nil
+        }
       } else {
         home.task(id: opening?.id) { [opening] in
           if let opening { await open(opening) }
@@ -464,6 +468,16 @@ struct Panel: View {
         Button(L("Cancelar")) { opening = nil }.controlSize(.small)
       }
       if let message = model.issues[id] { Text(message).font(.caption).foregroundStyle(.orange) }
+      if let warnings = model.saveWarnings[id] {
+        Button {
+          selectedSave = id
+          activity = true
+        } label: {
+          Label(warnings.title, systemImage: "exclamationmark.triangle")
+        }
+        .buttonStyle(.link).font(.caption).foregroundStyle(.orange)
+        .help(L("Transferências"))
+      }
       if let issue = model.readIssues[id] {
         Button {
           selectedRead = id
@@ -518,7 +532,11 @@ struct Panel: View {
           Text(L("Transferências")).font(.headline)
         }
         Divider()
-        if !model.readIssues.isEmpty { readWarnings }
+        if selectedSave == nil && !model.readIssues.isEmpty { readWarnings }
+        if !model.saveWarnings.isEmpty {
+          SaveWarningList(model: model, selected: selectedSave)
+        }
+        if selectedSave != nil && !model.readIssues.isEmpty { readWarnings }
         if let message = model.alert {
           HStack {
             Text(message).font(.caption).foregroundStyle(.orange)

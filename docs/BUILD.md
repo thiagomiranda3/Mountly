@@ -1316,6 +1316,18 @@ As provas de recepção cobrem corpos HTTP completos, tamanho declarado, envio e
 
 A última linha repete a disputa por criação com oito clientes no mesmo processo para cada uma das seis conexões. Use de 1 a 200 rodadas. Cada rodada usa um nome novo, confere todos os arquivos de origem, exige um vencedor com os bytes corretos e confirma a recusa de remoção e renomeação com uma versão desatualizada.
 
+### Avisos ao gravar vários arquivos
+
+```sh
+swift test --filter finderSaveWarnings
+swift test --sanitize=thread --scratch-path .build/tsan --filter finderSaveWarnings
+MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh pt-BR
+MOUNTLY_RECEIVER_UI=1 scripts/smoke.sh en
+scripts/smoke.sh pt-BR
+```
+
+O painel recebe falhas simuladas para dois arquivos chamados `Original.bin`. Confira em `upload-warnings.png` os caminhos, a causa e a orientação de cada um. O teste exige que o primeiro aviso sobreviva ao sucesso do segundo envio e a recibos sem pedido correspondente, provisórios ou iniciados antes de outra falha. O botão de fechar dispensa apenas o aviso que estava visível no momento do clique. Uma pendência simulada continua acendendo o indicador. O último comando usa a demonstração para conferir o aviso após ejetar e remontar o volume. Os testes de núcleo exercitam nomes em NFC e NFD, memória limitada, o aviso de excedente e o agrupamento das notificações sem enviar alertas reais ao sistema.
+
 ### Espaço para envios simultâneos
 
 ```sh

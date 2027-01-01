@@ -85,12 +85,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     }
   }
   @Published private(set) var issues: [UUID: String] = [:]
-  private struct SaveWarning {
-    let path: String
-    let issue: String
-    let time = ContinuousClock.now
-  }
-  private var saveWarnings = [UUID: SaveWarning]()
+  @Published private(set) var saveWarnings = [UUID: FinderSaveWarnings]()
   @Published private(set) var transfers: [UUID: String] = [:] {
     didSet { prioritizeForeground(transfers) }
   }
@@ -284,7 +279,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   private(set) var unavailableJournals = Set<UUID>()
   func pendingGeneration(_ id: UUID) -> UInt64 { pendingGenerations[id, default: 0] }
   var menuNeedsAttention: Bool {
-    profileIssue != nil || !issues.isEmpty || !readIssues.isEmpty || !unavailableJournals.isEmpty
+    profileIssue != nil || !issues.isEmpty || !readIssues.isEmpty || !saveWarnings.isEmpty
+      || !unavailableJournals.isEmpty
       || pending.values.contains { $0 > 0 }
       || automaticStatus.values.contains {
         if case .paused(.some) = $0 { return true }
@@ -581,8 +577,8 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     guard mounts[id] == nil, working[id] == nil, unconfirmed[id] == nil else { return }
     working[id] = L("Abrindo conexão…")
     indexing.insert(id)
-    issues[id] = nil
-    saveWarnings[id] = nil
+    // A reconnect after a failed flush is not a receipt for that file.
+    issues[id] = saveWarnings[id]?.issue
     mountJobs[id] = Task { [self] in
       defer {
         if unconfirmed[id] == nil { working[id] = nil }
@@ -780,30 +776,50 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
     _ id: UUID, path: String, error: String, refused: Bool, localCopyVerified: Bool = false
   ) {
     let advice: String
+    let action: FinderSaveWarnings.Advice
     if refused {
+      action = .keepOriginal
       advice = L("Salve uma cópia local antes de fechar o arquivo.")
     } else if localCopyVerified {
+      action = .exportCopy
       advice = L("O Mac guardou uma cópia verificada. Abra “Ver pendências” para salvá-la.")
     } else {
+      action = .checkPending
       advice = L("A cópia pode estar incompleta. Mantenha o original e confira as pendências.")
     }
     let issue = L("Falha ao salvar. ") + error + " " + advice
-    // A single failed flush can generate multiple identical PUT requests.
-    if let prior = saveWarnings[id], prior.path == path, prior.issue == issue,
-      issues[id] == issue, prior.time.duration(to: .now) < .seconds(2)
-    {
-      return
-    }
-    saveWarnings[id] = SaveWarning(path: path, issue: issue)
+    // Coalesce only repeated notices for the same exact path. A failed
+    // flush for another item in the selection must remain actionable.
+    var warnings = saveWarnings[id] ?? FinderSaveWarnings()
+    let record = warnings.record(path: path, issue: issue)
+    let sendNotice = record && warnings.shouldNotify(action)
+    saveWarnings[id] = warnings
+    guard record else { return }
     issues[id] = issue
     if let name = path.remoteName {
       remember(L("Falha ao enviar · ") + name)
     } else {
       remember(issue)
     }
+    guard sendNotice else { return }
     notify(
       "Mountly",
       (refused ? L("O envio não começou.") : L("O envio não foi confirmado.")) + " " + advice)
+  }
+
+  private func resolveWarning(
+    _ id: UUID, _ action: (inout FinderSaveWarnings) -> Bool
+  ) {
+    guard var warnings = saveWarnings[id] else { return }
+    let previous = warnings.issue
+    guard action(&warnings) else { return }
+    let latest = warnings.issue
+    saveWarnings[id] = latest == nil ? nil : warnings
+    if issues[id] == previous { issues[id] = latest }
+  }
+
+  func dismissSaveWarning(_ id: UUID, warning: UUID) {
+    resolveWarning(id) { $0.dismiss(warning) }
   }
 
   func changed(_ id: UUID, _ event: UploadEvent) {
@@ -869,7 +885,7 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       remember(L("Confira a lixeira · ") + name)
       notify("Mountly", L("Exclusão não confirmada. Confira a origem e a lixeira."))
     case .confirmed:
-      uploads[id]?[event.id] = nil
+      let request = uploads[id]?.removeValue(forKey: event.id)
       if event.provisional { break }
       if let size = event.confirmedBytes {
         let unit = size == 1 ? L(" byte no servidor · ") : L(" bytes no servidor · ")
@@ -877,9 +893,10 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
       } else {
         remember(L("Enviado · ") + name)
       }
-      if let warning = saveWarnings[id], warning.path == event.path {
-        if issues[id] == warning.issue { issues[id] = nil }
-        saveWarnings[id] = nil
+      // Only a matching request may resolve an earlier failure. A
+      // delayed or duplicated receipt can still be useful in history.
+      if saveWarnings[id] != nil, let request, request.path.utf8.elementsEqual(event.path.utf8) {
+        resolveWarning(id) { $0.confirmed(path: event.path, started: request.started) }
       }
       refreshPending(id)
     case .refused(let error):

@@ -310,6 +310,12 @@
     updated.profile.name += " Edit"
     try model.save(updated)
     try model.remove(ids[0])
+    let failedPath = "Drafts/keep-me.bin"
+    model.changed(
+      ids[1], UploadEvent(id: UUID(), path: failedPath, stage: .refused(L("Destino modificado."))))
+    guard let warning = model.saveWarnings[ids[1]]?.items.first else {
+      throw Failure("Missing Finder warning before eject")
+    }
     try await model.shortcutEject(ids[1])
     guard model.mounts[ids[1]] == nil else { throw Failure("Shortcut failed to eject") }
     guard let alternate = model.profiles.first else { throw Failure("Missing second profile") }
@@ -321,6 +327,13 @@
     guard model.bridges[ids[1]]?.isLocal == true, model.profiles.first?.localDisk != true else {
       throw Failure("Remount changed the saved preference")
     }
+    model.changed(ids[1], UploadEvent(id: UUID(), path: failedPath, stage: .confirmed))
+    guard model.saveWarnings[ids[1]]?.items.first?.id == warning.id,
+      model.issues[ids[1]] == warning.issue, model.menuNeedsAttention
+    else { throw Failure("Remount or unrelated receipt hid an unresolved write") }
+    model.dismissSaveWarning(ids[1], warning: warning.id)
+    guard model.saveWarnings[ids[1]] == nil else { throw Failure("Warning still visible") }
+    print("PASS unresolved Finder warning survives eject, local override and remount")
     guard model.favorites(ids[1]) == ["Exemplos"], let root = model.mounts[ids[1]],
       let visible = try await model.bridges[ids[1]]?.favoritePath("Exemplos"),
       try await FavoriteFolders.resolve(visible, under: root).lastPathComponent == "Exemplos"

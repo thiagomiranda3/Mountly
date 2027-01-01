@@ -67,7 +67,7 @@ No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra
 
 **Se houver conflito ao salvar no editor**, mantenha a janela aberta. Em **Ver pendências**, use [**Salvar documento e atributos…**](docs/RECOVERY.md#gravação-interrompida-no-editor) quando disponível. Confira o arquivo recuperado antes de fechar o editor. Em APFS e HFS+, a cópia recupera as etiquetas reconhecidas do Finder. O arquivo `.appledouble` separado mantém todos os atributos recebidos.
 
-**Em caso de falha no envio**, clique em **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
+**Em caso de falha no envio**, abra **Avisos de gravação** na conexão para identificar os caminhos afetados e confira **Ver pendências** para recuperar as cópias disponíveis. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.
 
 **Se o processo de cópia parar**, o destino pode estar vazio ou ter apenas parte dos dados. Na compilação 283, **Transferências** mostra quantos bytes o servidor confirmou em cada gravação recebida pelo volume de rede. O Mac pode encerrar a gravação sem informar o tamanho que pretendia copiar. Mantenha o original e [confira o destino](docs/RECOVERY.md#cópia-interrompida-antes-do-fim-do-arquivo).
 

@@ -24,6 +24,10 @@ O sinal aparece quando o Mountly identifica uma falha de leitura. O Finder decid
 
 ## Conflito ao copiar ou mover pelo Finder
 
+Abra **Avisos de gravação** no menu da conexão para conferir a pasta, o arquivo e a orientação para cada falha. O Mountly mantém em memória até 32 caminhos por conexão e informa se houver mais. Se várias operações falharem em dois segundos, o Mac recebe uma notificação por tipo de orientação em cada conexão. Os avisos sobrevivem à remontagem na mesma sessão do aplicativo. Alterar a configuração ou encerrar o aplicativo limpa essa lista.
+
+O **×** fecha só o aviso selecionado. A lista de pendências é independente. Confira **Ver pendências** mesmo que o aviso tenha sumido depois de um novo envio.
+
 1. Se o arquivo ainda estiver aberto, salve uma cópia no Mac com um nome novo. Mantenha o original quando ele ainda estiver disponível.
 2. Clique no ícone do Mountly e em **Ver pendências**. Localize o volume e o caminho. Em caso de conflito tardio, o macOS pode informar que terminou a movimentação e remover o arquivo de origem. A indicação de cópia verificada exige que o arquivo recebido corresponda ao registro local. O aviso de cópia possivelmente incompleta exige conferir também o original.
 3. Salve os bytes disponíveis em uma pasta local com outro nome. Confirme o conteúdo e compare com a versão disponível no servidor. Uma segunda cópia bem-sucedida não resolve uma pendência anterior. O símbolo de atenção continua enquanto houver registros pendentes ou a pasta de recuperação estiver inacessível.

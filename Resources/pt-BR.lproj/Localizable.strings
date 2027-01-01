@@ -2037,3 +2037,8 @@
 "O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo." = "O macOS não confirmou a ejeção (%d). Se o volume continuar montado, aguarde o fim das cópias e feche os arquivos abertos antes de tentar de novo.";
 "O macOS ainda mostra um volume nesse local. Confira qual volume está montado antes de tentar ejetar de novo." = "O macOS ainda mostra um volume nesse local. Confira qual volume está montado antes de tentar ejetar de novo.";
 "Não foi possível confirmar a ejeção. Confira os volumes montados no Utilitário de Disco antes de tentar de novo." = "Não foi possível confirmar a ejeção. Confira os volumes montados no Utilitário de Disco antes de tentar de novo.";
+"Há outros avisos de gravação. Confira o histórico e as pendências." = "Há outros avisos de gravação. Confira o histórico e as pendências.";
+"Avisos de gravação" = "Avisos de gravação";
+"Dispensar aviso de gravação" = "Dispensar aviso de gravação";
+"Fechar o aviso mantém os arquivos e as pendências." = "Fechar o aviso mantém os arquivos e as pendências.";
+"Arquivo sem nome" = "Arquivo sem nome";

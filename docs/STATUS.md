@@ -10,6 +10,12 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC30 · Em desenvolvimento
 
+### Compilação 301
+
+**[M311 · Avisos por arquivo](RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder).** Duas falhas em `Drafts/Original.bin` e `Outtakes/Original.bin` deixavam um só aviso. A confirmação do segundo arquivo escondia o problema do primeiro. Agora cada conexão mostra os caminhos em **Transferências**. Para liberar um aviso automaticamente, a confirmação precisa corresponder ao pedido iniciado depois da falha e ao mesmo caminho em UTF-8. Uma confirmação provisória, um clique antigo e a remontagem preservam o aviso. Fechar a linha mantém as pendências.
+
+Nos [testes de interface](BUILD.md#avisos-ao-gravar-vários-arquivos), o menu em português e inglês distinguiu as duas pastas. O volume de demonstração manteve o aviso após a ejeção e duas montagens locais. Uma rajada simulada de 1.024 falhas com três orientações produziu três decisões de notificar. Passaram 1.003 testes Swift e os cinco testes selecionados com Thread Sanitizer. A lista se manteve em 32 caminhos por conexão depois de mais de 4 mil falhas. O aviso de excedente continuou visível depois de rever os 32 itens. O controle usa memória enquanto houver avisos, sem agendamento periódico.
+
 ### Compilação 300
 
 **[M308 e M309 · Atalhos em uma janela do Finder](BUILD.md#atalhos-em-uma-janela-do-finder).** A primeira colagem com ⌘C e ⌘V expôs cópias de recuperação desnecessárias. O Finder pode consultar a reserva de um arquivo vazio entre duas aberturas e de novo depois de fechar a segunda. O Mountly registra essa consulta apenas para a abertura nativa seguinte, no mesmo destino e sessão. Até dois segundos após a criação, essa sequência permite recusar a remoção da reserva e conferir seu estado antes de continuar. Um arquivo vazio pré-existente continua protegido. Se a cópia só voltar a consultar a reserva após o segundo fechamento, continuam valendo as regras de [repetição após interrupção](#compilação-283).
