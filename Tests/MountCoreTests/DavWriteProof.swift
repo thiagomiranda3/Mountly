@@ -65,7 +65,7 @@ func davWriteProofAndTraffic() async throws {
     try fm.removeItem(at: phase)
     print("PASS WebDAV full comparison, changed again after review")
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(disk)
+  try await Mount.ejectImage(disk, owner: bridge)
   try await edits.sealAfterEjection(disk)
   rmdir(disk.path)
   profile.localEdits = false

@@ -198,25 +198,23 @@ package enum Mount {
       throw error
     }
   }
-  static func isImage(_ url: URL) -> Bool {
+  static func isImage(_ url: URL, hfs: Bool = false) -> Bool {
     var info = statfs()
     guard statfs(url.path, &info) == 0 else { return false }
     let name = withUnsafeBytes(of: info.f_fstypename) {
       String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
     }
-    return name == "exfat"
+    return name == (hfs ? "hfs" : "exfat")
   }
-  package static func ejectImage(_ url: URL, owner: Bridge? = nil) async throws {
+  package static func ejectImage(_ url: URL, owner: Bridge?) async throws {
+    guard let owner, let image = owner.image else { throw DiskAttachments.unavailable }
     try checkOwner(owner, at: url)
     let point = URL(fileURLWithPath: url.path, isDirectory: true)
     let props = try point.resourceValues(forKeys: [
       .volumeIsLocalKey, .volumeIsEjectableKey, .volumeIsReadOnlyKey, .volumeURLKey,
     ])
     guard props.volumeIsLocal == true, props.volumeIsEjectable == true,
-      owner?.image?.isHFS == true
-        ? (props.volumeIsReadOnly == true && owner?.edits == nil
-          && (try? MountTable.volume(at: point))?.kind == "hfs")
-        : isImage(point),
+      props.volumeIsReadOnly == (owner.edits == nil), isImage(point, hfs: image.isHFS),
       let actual = props.volume, samePoint(actual, point)
     else {
       throw Failure(L("O macOS não confirmou o disco local."))

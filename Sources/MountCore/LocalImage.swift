@@ -4,7 +4,7 @@ import Foundation
 /// extent index are retained. Neither the virtual capacity nor file contents
 /// are allocated on the Mac. Image reads can span gaps or several files.
 package struct LocalImage: Sendable, Codable {
-  private enum CodingKeys: String, CodingKey { case directories, extents, size, container }
+  private enum CodingKeys: String, CodingKey { case directories, extents, hfsxV1, size, container }
   var originals: [String: Entry] {
     var result = [String: Entry]()
     for folder in directories where folder.path != "/" {
@@ -33,8 +33,9 @@ package struct LocalImage: Sendable, Codable {
     }
     let replacement = try LocalImage(
       label: label, folders: folders, total: total, entries: entries,
-      editing: true, capacity: capacity, savedContainer: container)
-    guard replacement.size > size, replacement.container == container else {
+      editing: true, capacity: capacity, savedContainer: container, savedHFS: isHFS)
+    guard replacement.size > size, replacement.container == container, replacement.isHFS == isHFS
+    else {
       throw Failure(L("Escolha uma capacidade maior que a atual."))
     }
     return replacement
@@ -59,17 +60,80 @@ package struct LocalImage: Sendable, Codable {
   private(set) var catalog: LargeCatalog?
   private var metadataFile: CatalogFile?
   private(set) var isHFS = false
+  private var writableHFS = false
   private var memoryOnly = false
   var fileSystem: String { isHFS ? "hfs" : "exfat" }
   private var spilled = [CatalogFile.Slice]()
   package func encode(to encoder: Encoder) throws {
     // Temporary file offsets are valid only during this read-only mount.
-    guard catalog == nil, !isHFS else { throw Self.limitError }
+    guard catalog == nil, metadataFile == nil, spilled.isEmpty, !isHFS || writableHFS else {
+      throw Self.limitError
+    }
     var values = encoder.container(keyedBy: CodingKeys.self)
     try values.encode(directories, forKey: .directories)
-    try values.encode(extents, forKey: .extents)
+    // Older decoders require "extents". They must reject, never reinterpret,
+    // a volume whose shadow refers to HFSX sectors.
+    try values.encode(extents, forKey: isHFS ? .hfsxV1 : .extents)
     try values.encode(size, forKey: .size)
     try values.encodeIfPresent(container, forKey: .container)
+  }
+  package init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    directories = try values.decode([Directory].self, forKey: .directories)
+    size = try values.decode(Int.self, forKey: .size)
+    container = try values.decodeIfPresent(String.self, forKey: .container)
+    let hfs = values.contains(.hfsxV1)
+    guard hfs != values.contains(.extents) else { throw CatalogFile.damaged }
+    extents = try values.decode([Extent].self, forKey: hfs ? .hfsxV1 : .extents)
+    isHFS = hfs
+    writableHFS = hfs
+    if hfs {
+      try validateSavedHFS()
+    } else if extents.first?.start == 1024 {
+      // The exFAT boot region always starts at byte zero.
+      throw CatalogFile.damaged
+    }
+  }
+
+  /// A persistent map is self-contained and already sealed by DiskState.
+  /// Never attach a partial map or one referring to session-only pages.
+  private func validateSavedHFS() throws {
+    guard size >= EditCapacity.standard.bytes, size % HFSFormat.block == 0,
+      !directories.isEmpty, let first = extents.first, let last = extents.last,
+      first.start == 1024, last.start == size - 1024,
+      case .metadata(let header) = first.source, case .metadata(let copy) = last.source,
+      copy == header, HFSFormat.matches(header, size: size)
+    else { throw CatalogFile.damaged }
+    var end = 0
+    var index = extents.startIndex
+    func nextFile() throws -> (folder: Int, row: Int, size: Int)? {
+      while index < extents.count {
+        let extent = extents[index]
+        index += 1
+        guard extent.start >= end, extent.start < extent.end, extent.end <= size else {
+          throw CatalogFile.damaged
+        }
+        end = extent.end
+        let length = end - extent.start
+        switch extent.source {
+        case .metadata(let data):
+          guard data.count == length else { throw CatalogFile.damaged }
+        case .file(let folder, let row):
+          guard extent.start % HFSFormat.block == 0 else { throw CatalogFile.damaged }
+          return (folder, row, length)
+        case .filePage, .indexPage: throw CatalogFile.damaged
+        }
+      }
+      return nil
+    }
+    for (folder, directory) in directories.enumerated() {
+      for (row, item) in directory.items.enumerated() where !item.directory && item.size > 0 {
+        guard let next = try nextFile(), next.folder == folder, next.row == row,
+          next.size == item.size
+        else { throw CatalogFile.damaged }
+      }
+    }
+    guard try nextFile() == nil else { throw CatalogFile.damaged }
   }
   private let extents: [Extent]
   let size: Int
@@ -175,14 +239,16 @@ package struct LocalImage: Sendable, Codable {
   }
   private init(
     label: String, folders: [Directory], total: Int, entries: Int, editing: Bool,
-    capacity: EditCapacity, savedContainer: String? = nil, catalog: LargeCatalog? = nil,
+    capacity: EditCapacity, savedContainer: String? = nil, savedHFS: Bool? = nil,
+    catalog: LargeCatalog? = nil,
     reserve: Int64 = 0, memoryOnly: Bool = false
   ) throws {
     self.catalog = catalog
     self.memoryOnly = memoryOnly
-    // The OS probes the root one sector per HTTP request. A large root
-    // can exceed the attach timeout. Put it behind one contiguous directory.
-    container = savedContainer ?? (folders[0].bytes > 256 << 10 ? L("Arquivos") : nil)
+    // Old exFAT images could place a large root behind an extra folder
+    // to bound the sector probes during attach. HFSX has a catalog tree,
+    // so the real root is also the Finder drop target for new disks.
+    container = savedContainer
     var layout = folders
     if let container {
       let child = Entry(name: container, directory: true)
@@ -192,17 +258,19 @@ package struct LocalImage: Sendable, Codable {
     directories = layout
     // Concurrent clients of a wide exFAT directory can receive duplicate
     // or missing rows even when the image and the first listing are valid.
+    // An empty editing disk can grow just as wide in one Finder paste.
     // Never reinterpret a persisted writable disk or its shadow.
-    if !editing && folders.contains(where: { $0.bytes > 48 << 10 }) {
-      let built = try Self.readOnlyLayout(
+    if savedHFS ?? (editing || folders.contains(where: { $0.bytes > 48 << 10 })) {
+      let built = try Self.hfsLayout(
         label: label, directories: layout,
         entries: entries + (container == nil ? 0 : 1), catalog: catalog, reserve: reserve,
-        memoryOnly: memoryOnly)
+        memoryOnly: memoryOnly, capacity: editing ? capacity : nil)
       size = built.size
       extents = built.extents
       spilled = built.pages
       metadataFile = built.file
       isHFS = true
+      writableHFS = editing
       return
     }
     var block = editing ? 128 << 10 : 32 << 10
@@ -323,7 +391,7 @@ package struct LocalImage: Sendable, Codable {
     add(heapByte, bitmap)
     extents = meta.sorted { $0.start < $1.start } + files
   }
-  private struct ReadOnlyLayout {
+  private struct HFSLayout {
     let size: Int
     let extents: [Extent]
     let pages: [CatalogFile.Slice]
@@ -332,10 +400,10 @@ package struct LocalImage: Sendable, Codable {
 
   /// Use the same logical paths, cache and per-file proofs as the exFAT
   /// image. Catalog sorting must never change the file-to-block mapping.
-  private static func readOnlyLayout(
+  private static func hfsLayout(
     label: String, directories: [Directory], entries: Int, catalog: LargeCatalog?,
-    reserve: Int64, memoryOnly: Bool
-  ) throws -> ReadOnlyLayout {
+    reserve: Int64, memoryOnly: Bool, capacity: EditCapacity?
+  ) throws -> HFSLayout {
     var hfs = try HFSBuilder(
       label: label, directories: directories.count, reserve: reserve, memoryOnly: memoryOnly)
     let block = HFSFormat.block
@@ -380,12 +448,14 @@ package struct LocalImage: Sendable, Codable {
         }
       }
     }
-    // A crypt mount must never spill decrypted filenames. Other disks
-    // use an unlinked, independently checked file for large indexes only.
-    let file = try !memoryOnly && entries > 8192 ? CatalogFile(keepFree: reserve) : nil
+    // A writable base must persist every metadata page, including the
+    // volume ID. A crypt mount must never spill decrypted filenames.
+    let file =
+      try capacity == nil && !memoryOnly && entries > 8192
+      ? CatalogFile(keepFree: reserve) : nil
     var pages = [CatalogFile.Slice]()
     var meta = [Extent]()
-    let size = try hfs.finish(entries: entries) { offset, data in
+    let size = try hfs.finish(entries: entries, capacity: capacity) { offset, data in
       let source: Source
       if let file, data.count == HFSTree.bytes {
         source = .indexPage(pages.count)
@@ -407,7 +477,7 @@ package struct LocalImage: Sendable, Codable {
       }
       end = extent.end
     }
-    return ReadOnlyLayout(size: size, extents: layout, pages: pages, file: file)
+    return HFSLayout(size: size, extents: layout, pages: pages, file: file)
   }
 
   /// First access to a very large, cold exFAT directory can return an
@@ -494,13 +564,16 @@ package struct LocalImage: Sendable, Codable {
   #if DEBUG || MOUNTLY_BENCH
     var usesTemporaryIndex: Bool { metadataFile != nil || !spilled.isEmpty }
 
-    static func directoryTestImage(_ items: [Entry], child: Bool = false) throws -> LocalImage {
+    static func directoryTestImage(
+      _ items: [Entry], child: Bool = false, editing: Bool = false, legacy: Bool = false
+    ) throws -> LocalImage {
       let root = Directory(
         path: "", items: items, bytes: items.reduce(96) { $0 + ExFAT.recordSize($1) })
       return try LocalImage(
         label: "Fixture", folders: [root], total: items.reduce(0) { $0 + Int($1.size) },
-        entries: items.count, editing: false, capacity: .standard,
-        savedContainer: child ? L("Arquivos") : nil)
+        entries: items.count, editing: editing, capacity: .standard,
+        savedContainer: child || (legacy && root.bytes > 256 << 10) ? L("Arquivos") : nil,
+        savedHFS: legacy ? false : nil)
     }
 
     var singleFileExtent: Range<Int>? {

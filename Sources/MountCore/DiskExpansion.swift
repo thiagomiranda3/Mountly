@@ -202,7 +202,7 @@ package enum DiskExpansion {
       mounts.append(View(bridge: larger, point: b))
       safeToRemove = true
       try await progress(.copying)
-      let expected = try ExpansionTree.mirror(a, to: b)
+      let expected = try ExpansionTree.mirror(a, owner: original, to: b, targetOwner: larger)
       while !mounts.isEmpty { try await closeLast() }
       try Task.checkCancellation()
       try await progress(.checking)
@@ -211,7 +211,7 @@ package enum DiskExpansion {
       let c = try await Mount.attach(checked, base: work.appendingPathComponent("Check"))
       mounts.append(View(bridge: checked, point: c))
       safeToRemove = true
-      guard try ExpansionTree.digest(c) == expected else { throw damaged }
+      guard try ExpansionTree.digest(c, owner: checked) == expected else { throw damaged }
       try await closeLast()
     } catch {
       var held = (error as? Mount.Unconfirmed)?.bridges ?? []

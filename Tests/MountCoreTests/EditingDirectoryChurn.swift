@@ -89,7 +89,7 @@ import Testing
         failures += 1
         Issue.record(error)
       }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       try await session.sealAfterEjection(point)
       bridge.stop()
       rmdir(point.path)

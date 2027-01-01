@@ -5,6 +5,35 @@ import Testing
 @testable import MountCore
 
 #if DEBUG || MOUNTLY_BENCH
+  extension CatalogProbe {
+    func list(_ folder: URL, items: [Entry], via source: String, trial: Int) throws {
+      let count = items.count
+      switch source {
+      case "Foundation": try check(folder, items: items, trial: trial)
+      case "readdir":
+        var state = stat()
+        guard lstat(folder.path, &state) == 0 else { throw CheckedDirectory.incomplete }
+        try CheckedDirectory.confirm(folder, device: state.st_dev, count: count) {
+          items[$0].name
+        }
+      case "bulk":
+        var state = stat()
+        guard lstat(folder.path, &state) == 0 else { throw CheckedDirectory.incomplete }
+        var seen = 0
+        let loaded = try CheckedDirectory.withDirectory(folder, initial: state) { fd in
+          try DirectoryBatch.edit.read(fd) { row in
+            guard seen < count, row.name == items[seen].name, row.device == state.st_dev,
+              row.type == VREG.rawValue, row.bytes == items[seen].size
+            else { throw Failure("Unexpected \(row.name) at \(seen)") }
+            seen += 1
+          }
+        }
+        guard loaded && seen == count else { throw Failure("Partial \(seen)") }
+      default: throw Failure("Bad API")
+      }
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["MOUNTLY_COLD_FOLDER"] != nil))
   func coldLocalDirectory() async throws {
     let env = ProcessInfo.processInfo.environment
@@ -47,29 +76,7 @@ import Testing
             let source = api == "mixed" ? ["Foundation", "readdir", "bulk"][reader % 3] : api
             let label = "\(source) trial=\(trial+1) round=\(round+1) reader=\(reader+1)"
             do {
-              switch source {
-              case "Foundation": try probe.check(folder, items: items, trial: base + reader + 1)
-              case "readdir":
-                var state = stat()
-                guard lstat(folder.path, &state) == 0 else { throw CheckedDirectory.incomplete }
-                try CheckedDirectory.confirm(folder, device: state.st_dev, count: count) {
-                  items[$0].name
-                }
-              case "bulk":
-                var state = stat()
-                guard lstat(folder.path, &state) == 0 else { throw CheckedDirectory.incomplete }
-                var seen = 0
-                let loaded = try CheckedDirectory.withDirectory(folder, initial: state) { fd in
-                  try DirectoryBatch.edit.read(fd) { row in
-                    guard seen < count, row.name == items[seen].name, row.device == state.st_dev,
-                      row.type == VREG.rawValue, row.bytes == items[seen].size
-                    else { throw Failure("Unexpected \(row.name) at \(seen)") }
-                    seen += 1
-                  }
-                }
-                guard loaded && seen == count else { throw Failure("Partial \(seen)") }
-              default: throw Failure("Bad API")
-              }
+              try probe.list(folder, items: items, via: source, trial: base + reader + 1)
             } catch {
               print("COLD-FAILED", label, error)
               Issue.record(error, "\(label)")

@@ -145,11 +145,11 @@ func expansionLaboratory() async throws {
         print("PASS remount offline with same-size edits, tags, fork, delete, move and queue")
       }
     } catch {
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       throw error
     }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     try await session.sealAfterEjection(point)
     bridge.stop()
     rmdir(point.path)

@@ -107,7 +107,7 @@ A consulta de nomes funciona offline e não envia nem baixa arquivos. Mostrar um
 ## Editar no disco local
 
 1. Abra o editor de uma conexão SFTP, FTP, FTPS, WebDAV ou S3. Desmarque **Somente leitura**, [confirme o uso exclusivo](#escrita-em-ftp-e-ftps) se usar FTP ou FTPS e marque **Disco local com edição**. Salve e monte. Em SFTP, FTP, FTPS e servidores sem ETag forte, o app pede autorização para baixar e verificar os originais antes da primeira montagem. Para coleções grandes, escolha uma subpasta ou um prefixo.
-2. Crie ou edite arquivos pelo Finder. O Mac mantém as alterações ao ejetar. Em pastas grandes, trabalhe dentro de **Arquivos** quando essa pasta virtual aparecer.
+2. Crie ou edite arquivos pelo Finder. O Mac mantém as alterações ao ejetar. Nos discos antigos que já usavam a pasta virtual **Arquivos**, mantenha os itens dentro dela.
 3. Feche os documentos e abra **Revisar e enviar… → Alterações**. Marque os itens desejados e confirme **Enviar selecionados…**. A revisão rápida usa tamanho, data e avisos de gravação. Para uma edição com tamanho e data preservados, use **Escolher arquivo…** ou **Uso offline → Comparar conteúdo**.
 4. Aguarde a confirmação. Se o servidor recusar a gravação, consulte **Transferências** para salvar a cópia de recuperação ou enviá-la com outro nome. Ao reconectar, revise o estado do servidor antes de tentar novamente.
 
@@ -874,16 +874,18 @@ Em uma conexão de **somente leitura**, marque **Montar como disco local** no ed
 | Modo | Como o Mac identifica | Quando usar |
 |---|---|---|
 | Disco local | Disco local ejetável de leitura, exFAT ou HFSX | Abrir arquivos em apps que verificam se o volume é local. A pasta é indexada durante a montagem. |
-| Disco local com edição | Disco exFAT local gravável | Editar no Finder e selecionar o que será publicado. |
+| Disco local com edição | Disco local gravável, exFAT ou HFSX | Editar no Finder e selecionar o que será publicado. |
 | Volume de rede | Compartilhamento de rede | Navegar sem indexação recursiva, acompanhar alterações externas ou ativar a escrita experimental. |
 
 O modo local atende SFTP, FTP, FTPS, S3, WebDAV e remotos do rclone. Usa os recursos de imagem de disco incluídos no macOS, sem instalar drivers, alterar a segurança do Mac ou exigir conta de desenvolvedor. Os perfis anteriores continuam com a configuração original. SMB e NFS usam o cliente nativo de rede.
 
 No disco de leitura, o ícone ⓘ abre **Remontar**. Feche os arquivos em uso antes de remontar para atualizar o índice. A lista de nomes e os tamanhos permanecem fixos enquanto o disco está montado. O conteúdo vem do servidor durante as leituras, portanto o acesso depende da conexão. O Mountly recusa alterações detectadas na versão ou nos metadados. Evite arquivos que mudam durante o uso, especialmente em protocolos sem uma versão forte.
 
-Quando os registros da raiz ultrapassam 256 KiB, o Finder mostra os itens dentro de uma pasta virtual **Arquivos**. Essa pasta evita que a verificação inicial do macOS expire. O navegador do painel usa os caminhos originais.
+Os discos novos mostram os itens diretamente na raiz. Você pode colar arquivos e pastas ali com **⌘V** se a edição estiver ativa. Nos discos antigos que já exibiam uma pasta virtual **Arquivos**, abra essa pasta para colar. O Mountly preserva o caminho original e as alterações salvas ao reabrir ou ampliar o disco.
 
-No disco de leitura, o Mountly escolhe o formato durante a montagem. Se uma pasta exigir mais de 48 KiB de registros de diretório, usa HFSX para evitar [falhas de listagem com leitores simultâneos](docs/STATUS.md#compilação-289). Os arquivos são lidos sob demanda. Uma cópia fora do volume pode ser editada normalmente. Os discos com edição continuam em exFAT. Se você trabalha com uma pasta muito grande em um disco de edição, confira o conjunto de nomes e os bytes antes de apagar originais ou usar uma cópia do Finder como único backup.
+Todo disco novo com edição usa HFSX, mesmo quando começa vazio. Nos discos de leitura, o Mountly escolhe HFSX quando os nomes de uma pasta exigem mais de 48 KiB de registros de diretório em exFAT. O HFSX diferencia maiúsculas e minúsculas. [Veja os ensaios de leitura e edição simultâneas](docs/BUILD.md#edição-em-pastas-grandes). O conteúdo dos discos de leitura vem sob demanda e uma cópia fora do volume pode ser editada.
+
+Discos com edições anteriores continuam no formato original. Em pastas exFAT muito grandes, [uma listagem simultânea pode repetir ou omitir nomes](docs/STATUS.md#compilação-290). Confira a lista e o conteúdo antes de apagar originais ou usar uma cópia do Finder como único backup.
 
 O índice pode usar páginas temporárias em disco para reduzir o consumo de memória. O modo `rclone crypt` mantém os nomes descriptografados em memória no Mountly. Para coleções grandes, delimite a pasta ou o prefixo. No modo padrão os limites são 150 mil itens por pasta S3, 200 mil entradas no disco, 4.096 pastas incluindo a raiz, 48 MiB de registros de diretório e 16 TiB de conteúdo. Nomes incompatíveis com exFAT ou que diferem só por maiúsculas podem impedir a montagem. O rótulo exFAT comporta 11 unidades UTF-16. O caminho em `~/Volumes` mantém o nome do perfil. A capacidade e o espaço livre exibidos são virtuais.
 

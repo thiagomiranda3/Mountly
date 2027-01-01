@@ -98,7 +98,9 @@ func hfsSortPreservesEachNameAndExtent(_ limit: Int) throws {
 }
 
 #if DEBUG || MOUNTLY_BENCH
-  @Test func hfsOnlyReplacesWideImmutableLayouts() throws {
+  @Test func hfsOnlyReplacesWideReadOnlyLayouts() throws {
+    let empty = try LocalImage.directoryTestImage([], editing: true)
+    #expect(empty.isHFS && empty.container == nil)
     let tiny = (0..<128).map { Entry(name: "seed-\($0)", size: 42) }
     let wide = (0..<4096).map { Entry(name: "item-\($0)", size: 41) }
     let small = try LocalImage.directoryTestImage(tiny)
@@ -109,5 +111,75 @@ func hfsSortPreservesEachNameAndExtent(_ limit: Int) throws {
     #expect(image.isHFS)
     #expect(image.fileSystem == "hfs")
     #expect(throws: (any Error).self) { try PropertyListEncoder().encode(image) }
+  }
+#endif
+
+#if DEBUG || MOUNTLY_BENCH
+  @Test func hfsEditableMapsAreSelfContainedAndCannotOpenAsExFAT() throws {
+    let items = (0..<8256).map { Entry(name: "file-\($0)", size: $0.isMultiple(of: 257) ? 99 : 0) }
+    let image = try LocalImage.directoryTestImage(items, editing: true)
+    try #require(image.isHFS && image.container == nil && !image.usesTemporaryIndex)
+    let saved = try PropertyListEncoder().encode(image)
+    let decoder = PropertyListDecoder()
+    let loaded = try decoder.decode(LocalImage.self, from: saved)
+    #expect(loaded.isHFS && loaded.size == image.size && loaded.container == image.container)
+    #expect(loaded.originals == image.originals)
+    #expect(try PropertyListEncoder().encode(loaded) == saved)
+    let replacement = try loaded.expanded(label: "Bigger", to: .large)
+    #expect(replacement.isHFS && replacement.container == image.container)
+    #expect(replacement.size == loaded.size + (32 << 30))
+    #expect(replacement.originals == loaded.originals)
+    struct Legacy: Decodable {
+      struct Extent: Decodable { let start: Int }
+      let extents: [Extent]
+    }
+    #expect(throws: DecodingError.self) { try decoder.decode(Legacy.self, from: saved) }
+    let old = try LocalImage.directoryTestImage(items, editing: true, legacy: true)
+    let legacy = try PropertyListEncoder().encode(old)
+    let prior = try decoder.decode(LocalImage.self, from: legacy)
+    #expect(try decoder.decode(Legacy.self, from: legacy).extents.first?.start == 0)
+    #expect(!prior.isHFS && prior.originals == image.originals)
+    let larger = try prior.expanded(label: "More", to: .large)
+    #expect(!larger.isHFS && prior.container != nil && prior.container == larger.container)
+  }
+
+  @Test func hfsRefusesPartialAndAmbiguousSectorMaps() throws {
+    let items = (0..<600).map { Entry(name: "row-\($0)", size: $0 == 7 ? 1 : 0) }
+    let volume = try LocalImage.directoryTestImage(items, editing: true)
+    let saved = try PropertyListEncoder().encode(volume)
+    let original = try #require(
+      PropertyListSerialization.propertyList(
+        from: saved, format: nil) as? [String: Any])
+    let extents = try #require(original["hfsxV1"] as? [[String: Any]])
+    func reject(_ alter: (inout [String: Any]) -> Void) throws {
+      var object = original
+      alter(&object)
+      let bytes = try PropertyListSerialization.data(
+        fromPropertyList: object, format: .binary, options: 0)
+      #expect(throws: Failure.self) {
+        try PropertyListDecoder().decode(LocalImage.self, from: bytes)
+      }
+    }
+    try reject { $0["extents"] = extents }
+    try reject { $0["extents"] = $0.removeValue(forKey: "hfsxV1") }
+    try reject { $0["size"] = Int.max }
+    try reject { $0["hfsxV1"] = Array(extents.dropLast()) }
+    try reject { $0["hfsxV1"] = Array(extents.dropFirst()) }
+    let data = try #require(extents.firstIndex { ($0["source"] as? [String: Any])?["file"] != nil })
+    try reject { value in
+      var list = extents
+      list.remove(at: data)
+      value["hfsxV1"] = list
+    }
+    try reject { value in
+      var list = extents
+      list[data]["source"] = ["file": ["_0": Int.max, "_1": -1]]
+      value["hfsxV1"] = list
+    }
+    try reject { value in
+      var list = extents
+      list[1]["source"] = ["indexPage": ["_0": 0]]
+      value["hfsxV1"] = list
+    }
   }
 #endif

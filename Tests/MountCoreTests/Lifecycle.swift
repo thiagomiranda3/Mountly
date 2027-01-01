@@ -92,7 +92,7 @@ func diskLifecycle() async throws {
     }
     print("Lifecycle", stage, "passed")
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   bridge.stop()
   rmdir(point.path)
 }

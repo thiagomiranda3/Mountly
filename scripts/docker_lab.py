@@ -4,6 +4,7 @@
 import argparse
 from contextlib import ExitStack, closing, contextmanager
 import os
+import shlex
 from pathlib import Path
 import plistlib
 import re
@@ -470,13 +471,34 @@ def require_disk_receipt(remote, base, state):
             f"Missing {state} receipt after {remote.kind} ejection")
 
 
-def run_disks(remote, base, *, interrupted=False):
+def seed_wide_directory(remote):
+    """Seed only the isolated server. The Mac sees these through the real protocol."""
+    # Long names exercise HFSX without provisioning hundreds of clients.
+    names = [f"wide-{i:03}-" + "x" * 180 + ".txt" for i in range(128)]
+    if remote.kind == "S3":
+        script = ('mkdir /work/items; for f in "$@"; do : > "/work/items/$f"; done')
+        options = ["--config", "/dev/null", "--ask-password=false", "--retries", "1",
+                   "--low-level-retries", "1", "copy", "/work/items", remote.root, *remote.args]
+        docker("run", *limits(), "--network", remote.lab.name, "--label", remote.lab.label,
+               "--entrypoint", "/bin/sh", ALPINE, "-ec",
+               script + "; exec rclone " + shlex.join(options), "fixture", *names)
+    else:
+        root = ("/work/" if remote.kind == "WebDAV" else "/work/files/") + remote.prefix
+        docker("exec", "--workdir", root, remote.lab.ids[-1],
+               "/bin/sh", "-ec", 'for f in "$@"; do : > "$f"; done', "fixture", *names)
+    require(remote.read(names[-1]) == b"", "Wide seed was not visible")
+
+
+def run_disks(remote, base, *, interrupted=False, wide=False):
     name = "overlap.bin"
     source = "Ação 1.bin"
     payload = bytes(range(256)) * 16384 + bytes(range(137))
     remote.write(name, b"A" * SIZE)
     remote.write(source, payload)
-    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DISK="interrupted" if interrupted else "1")
+    if wide:
+        seed_wide_directory(remote)
+    env = dict(swift_env(remote, base, remote.port), MOUNTLY_DOCKER_DISK="interrupted" if interrupted else "1",
+               MOUNTLY_DOCKER_WIDE="1" if wide else "0")
     log = base / "mounted.log"
     ready = base / "overlap.ready"
     # A timeout or interruption can occur before the Swift client creates
@@ -659,9 +681,12 @@ def main():
     exclusive.add_argument("--rclone-checks", action="store_true", help="also characterize generic rclone writes")
     exclusive.add_argument("--observe-overwrite", action="store_true",
                            help="observe unsafe RNTO with ordinary FTP servers on synthetic files")
+    parser.add_argument("--wide", action="store_true", help="exercise a mounted HFSX root")
     parser.add_argument("--interrupt-after-eject", action="store_true",
                         help="with --mounted, reopen after a lost ejection receipt")
     args = parser.parse_args()
+    if args.wide and not args.mounted:
+        parser.error("--wide requires --mounted")
     if args.interrupt_after_eject and not args.mounted:
         parser.error("--interrupt-after-eject requires --mounted")
     if (args.mounted or args.documents or args.appkit) and not os.getenv("MOUNTLY_TEST_WATCH_ACTIVE"):
@@ -708,7 +733,7 @@ def main():
                     run_documents(remote, workspace, appkit=args.appkit)
                     continue
                 if args.mounted:
-                    run_disks(remote, workspace, interrupted=args.interrupt_after_eject)
+                    run_disks(remote, workspace, interrupted=args.interrupt_after_eject, wide=args.wide)
                     continue
                 with interruptions(remote, late=args.last_write or args.observe_overwrite) as port:
                     if args.last_write or args.observe_overwrite:

@@ -37,6 +37,17 @@ import Testing
         try #require(props.volumeIsLocal == true)
         try #require(props.volumeIsEjectable == true)
         try #require(props.volumeIsReadOnly == !editing)
+        if ProcessInfo.processInfo.environment["MOUNTLY_DOCKER_WIDE"] == "1" {
+          try #require(bridge.image?.isHFS == true && bridge.image?.container == nil)
+          let names = try FileManager.default.contentsOfDirectory(atPath: point.path)
+          let expected = Set(
+            (0..<128).map {
+              String(format: "wide-%03d-", $0) + String(repeating: "x", count: 180) + ".txt"
+            })
+          let entries = names.filter { $0.hasPrefix("wide-") }
+          try #require(entries.count == expected.count && Set(entries) == expected)
+          print("PASS mounted HFSX root", entries.count, editing ? "editable" : "read only")
+        }
         try await run(point)
       } catch {
         try await eject()

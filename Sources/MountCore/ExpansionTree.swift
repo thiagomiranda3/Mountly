@@ -1,20 +1,24 @@
 import CryptoKit
 import Foundation
 
-/// Reconcile only the two private exFAT views. The public disk, server and
+/// Reconcile only the two private views. The public disk, server and
 /// protected originals are outside both roots. Include hidden files, empty
 /// directories, dot-underscore files and items put in the local Trash.
 struct ExpansionTree {
   private let root: URL
   private let device: dev_t
+  private let hfs: Bool
   private static var changed: Failure { DiskExpansion.damaged }
 
-  private init(_ url: URL) throws {
+  private init(_ url: URL, owner: Bridge) throws {
+    try Mount.checkOwner(owner, at: url)
+    guard owner.edits != nil, let image = owner.image else { throw Self.changed }
+    hfs = image.isHFS
     var volume = stat()
     var parent = stat()
     guard lstat(url.path, &volume) == 0, volume.st_mode & S_IFMT == S_IFDIR,
       lstat(url.deletingLastPathComponent().path, &parent) == 0,
-      volume.st_dev != parent.st_dev, Mount.isImage(url)
+      volume.st_dev != parent.st_dev, Mount.isImage(url, hfs: hfs)
     else { throw Self.changed }
     root = url
     device = volume.st_dev
@@ -23,7 +27,7 @@ struct ExpansionTree {
   private func item(_ file: URL) throws -> stat {
     var s = stat()
     guard lstat(file.path, &s) == 0, s.st_dev == device,
-      s.st_mode & S_IFMT == S_IFDIR || s.st_mode & S_IFMT == S_IFREG
+      s.st_mode & S_IFMT == S_IFDIR || (s.st_mode & S_IFMT == S_IFREG && (!hfs || s.st_nlink == 1))
     else { throw Self.changed }
     return s
   }
@@ -46,17 +50,54 @@ struct ExpansionTree {
     }
   }
 
+  // ACLs are not part of listxattr. Verify their canonical representation
+  // on the remounted replacement too, even if the data fork was unchanged.
+  private static func accessList(of file: URL) throws -> Data {
+    guard let value = acl_get_link_np(file.path, ACL_TYPE_EXTENDED) else {
+      if errno == ENOENT { return Data() }
+      throw changed
+    }
+    defer { acl_free(UnsafeMutableRawPointer(value)) }
+    let size = acl_size(value)
+    guard (1...(1 << 20)).contains(size) else { throw changed }
+    var bytes = Data(count: size)
+    let used = bytes.withUnsafeMutableBytes { acl_copy_ext($0.baseAddress, value, $0.count) }
+    guard used == size else { throw changed }
+    return bytes
+  }
+
   /// Traverse iteratively even when a user has created a deep hierarchy.
   /// Hash each path, kind, timestamps, byte stream and native attribute proof
   /// with explicit boundaries. A missed delete is just as fatal as a short copy.
-  static func digest(_ url: URL) throws -> Data {
-    let source = try Self(url)
+  static func digest(_ url: URL, owner: Bridge, copy: Self? = nil) throws -> Data {
+    let source = try Self(url, owner: owner)
     var hash = SHA256()
     func integer(_ value: Int64) {
       withUnsafeBytes(of: value.bigEndian) { hash.update(bufferPointer: $0) }
     }
-    var queue = [url]
-    while let folder = queue.popLast() {
+    func permissions(_ file: URL, _ s: stat) throws {
+      integer(Int64(s.st_mode))
+      integer(Int64(s.st_uid))
+      integer(Int64(s.st_gid))
+      integer(Int64(s.st_flags))
+      let acl = try accessList(of: file)
+      integer(Int64(acl.count))
+      hash.update(data: acl)
+    }
+    // During mirroring, accept only the quarantine addition already
+    // permitted for native copies. Bind its exact bytes to the digest.
+    // After remount no additions, changes or omissions are allowed.
+    func attributes(_ original: URL, at dest: URL?) throws -> Data {
+      guard source.hfs, let copy, let dest else { return try MacMetadata.signature(original) }
+      _ = try copy.item(dest)
+      return try MacMetadata.verifiedSignature(from: original, to: dest)
+    }
+    if source.hfs {
+      try permissions(url, source.item(url))
+      hash.update(data: try attributes(url, at: copy?.root))
+    }
+    var queue = [(url, source.hfs ? copy?.root : nil)]
+    while let (folder, other) = queue.popLast() {
       for name in try source.contents(folder) {
         try Task.checkCancellation()
         let file = folder.appendingPathComponent(name)
@@ -66,10 +107,11 @@ struct ExpansionTree {
         // macOS denies xattr operations on AppleDouble files themselves.
         // The sidecar is hashed as raw bytes, and the logical xattrs are
         // verified independently on the item they describe.
-        let attributes =
-          name.hasPrefix("._")
+        let destination = other?.appendingPathComponent(name)
+        let proof =
+          !source.hfs && name.hasPrefix("._")
           ? Data(SHA256.hash(data: Data()))
-          : try MacMetadata.signature(file)
+          : try attributes(file, at: destination)
         integer(Int64(path.count))
         hash.update(data: Data(path))
         integer(directory ? -1 : s.st_size)
@@ -77,11 +119,20 @@ struct ExpansionTree {
           integer(Int64(t.tv_sec))
           integer(Int64(t.tv_nsec))
         }
-        integer(Int64(s.st_flags & UInt32(UF_HIDDEN)))
-        hash.update(data: attributes)
-        if directory { queue.append(file) } else { hash.update(data: try fileDigest(file)) }
+        if source.hfs {
+          try permissions(file, s)
+        } else {
+          integer(Int64(s.st_flags & UInt32(UF_HIDDEN)))
+        }
+        hash.update(data: proof)
+        if directory {
+          queue.append((file, destination))
+        } else {
+          hash.update(data: try fileDigest(file))
+        }
       }
     }
+    try Mount.checkOwner(owner, at: url)
     return Data(hash.finalize())
   }
 
@@ -131,8 +182,36 @@ struct ExpansionTree {
     try handle.close()
   }
 
-  private func restore(_ s: stat, at dest: URL) throws {
-    let d = try item(dest)
+  // Both views are private. Copy only the native metadata of the
+  // currently inspected pair, keeping the existing data extents intact.
+  private func restore(from file: URL, on source: Self, at dest: URL) throws {
+    let s = try source.item(file)
+    var d = try item(dest)
+    if hfs {
+      guard s.st_mode & S_IFMT == d.st_mode & S_IFMT else { throw Self.changed }
+      var flags: copyfile_flags_t = 0
+      if try !MacMetadata.inspect(file).isEmpty || !MacMetadata.inspect(dest).isEmpty {
+        flags |= copyfile_flags_t(COPYFILE_XATTR)
+      }
+      if try Self.accessList(of: file) != Self.accessList(of: dest) {
+        flags |= copyfile_flags_t(COPYFILE_ACL)
+      }
+      if flags != 0 || s.st_mode != d.st_mode {
+        let input = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard input >= 0 else { throw Self.changed }
+        defer { close(input) }
+        let output = Darwin.open(dest.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard output >= 0 else { throw Self.changed }
+        defer { close(output) }
+        var pinned = stat()
+        guard fstat(input, &pinned) == 0, pinned.st_dev == source.device, pinned.st_ino == s.st_ino,
+          fstat(output, &pinned) == 0, pinned.st_dev == device, pinned.st_ino == d.st_ino,
+          flags == 0 || fcopyfile(input, output, nil, flags) == 0,
+          s.st_mode == d.st_mode || fchmod(output, s.st_mode & 0o1777) == 0
+        else { throw Self.changed }
+        d = try item(dest)
+      }
+    }
     let hidden = UInt32(UF_HIDDEN)
     if s.st_flags & hidden != d.st_flags & hidden {
       guard chflags(dest.path, (d.st_flags & ~hidden) | (s.st_flags & hidden)) == 0
@@ -155,15 +234,15 @@ struct ExpansionTree {
     guard ok == 0 else { throw Self.changed }
   }
 
-  static func mirror(_ from: URL, to root: URL) throws -> Data {
-    let source = try Self(from)
-    let target = try Self(root)
-    guard source.device != target.device else { throw changed }
+  static func mirror(_ from: URL, owner: Bridge, to root: URL, targetOwner: Bridge) throws -> Data {
+    let source = try Self(from, owner: owner)
+    let target = try Self(root, owner: targetOwner)
+    guard source.device != target.device, source.hfs == target.hfs else { throw changed }
     var work = [(from, root, false)]
     while let (folder, dest, finish) = work.popLast() {
       try Task.checkCancellation()
       if finish {
-        try target.restore(source.item(folder), at: dest)
+        try target.restore(from: folder, on: source, at: dest)
         continue
       }
       let names = try source.contents(folder)
@@ -186,7 +265,7 @@ struct ExpansionTree {
           existing.insert(bytes)
         }
       }
-      if folder != from { work.append((folder, dest, true)) }
+      if folder != from || source.hfs { work.append((folder, dest, true)) }
       for name in names {
         try Task.checkCancellation()
         let src = folder.appendingPathComponent(name)
@@ -211,9 +290,11 @@ struct ExpansionTree {
           if !equal { try target.discard(dst) }
         }
         if !equal { try source.copyBytes(from: src, to: dst, on: target, size: s.st_size) }
-        try target.restore(s, at: dst)
+        try target.restore(from: src, on: source, at: dst)
       }
     }
-    return try digest(from)
+    let expected = try digest(from, owner: owner, copy: target)
+    try Mount.checkOwner(targetOwner, at: root)
+    return expected
   }
 }

@@ -38,7 +38,7 @@ extension Mount {
     func confirmImage() async throws -> MountTable.Volume {
       let point = directory.point
       guard let before = try MountTable.volume(at: point), before.kind == fileSystem,
-        fileSystem == "exfat" || (fileSystem == "hfs" && shadow == nil),
+        fileSystem == "exfat" || fileSystem == "hfs",
         before.source.hasPrefix("/dev/disk"),
         try await DiskAttachments.current().owns(
           source, point: point, shadow: shadow, device: before.source),

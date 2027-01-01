@@ -1,5 +1,5 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 /// Listing inspects names only. Explicit review and recovery also bind the attribute bytes.
 package struct MacMetadata: OptionSet, Sendable {
@@ -32,8 +32,8 @@ package struct MacMetadata: OptionSet, Sendable {
 
     func list(_ buffer: UnsafeMutablePointer<CChar>?, _ size: Int) -> Int {
       switch self {
-      case let .path(file): listxattr(file.path, buffer, size, XATTR_NOFOLLOW)
-      case let .descriptor(fd): flistxattr(fd, buffer, size, 0)
+      case .path(let file): listxattr(file.path, buffer, size, XATTR_NOFOLLOW)
+      case .descriptor(let fd): flistxattr(fd, buffer, size, 0)
       }
     }
 
@@ -42,8 +42,8 @@ package struct MacMetadata: OptionSet, Sendable {
       _ offset: UInt32 = 0
     ) -> Int {
       switch self {
-      case let .path(file): getxattr(file.path, name, buffer, size, offset, XATTR_NOFOLLOW)
-      case let .descriptor(fd): fgetxattr(fd, name, buffer, size, offset, 0)
+      case .path(let file): getxattr(file.path, name, buffer, size, offset, XATTR_NOFOLLOW)
+      case .descriptor(let fd): fgetxattr(fd, name, buffer, size, offset, 0)
       }
     }
   }
@@ -104,46 +104,58 @@ package struct MacMetadata: OptionSet, Sendable {
     try verifyCopy(from: .descriptor(source), to: .descriptor(copy), expected: expected)
   }
 
+  static func verifiedSignature(from source: URL, to copy: URL) throws -> Data {
+    try verifyCopy(from: .path(source), to: .path(copy))
+  }
+
+  @discardableResult
   private static func verifyCopy(
     from source: Attributes, to copy: Attributes, expected: Data? = nil
-  )
-    throws
-  {
-    let sourceKeys = try names(source)
-    let extra = !sourceKeys.contains("com.apple.quarantine")
-    let actual = try signature(source)
-    guard expected == nil || actual == expected,
-      try actual == signature(copy, allowingAddedQuarantine: extra)
-    else {
-      throw error
-    }
+  ) throws -> Data {
+    let original = try measure(source)
+    guard expected == nil || original.full == expected else { throw error }
+    let saved = try measure(copy, quarantine: original.hasQuarantine ? .include : .allowAddition)
+    guard original.full == saved.comparison else { throw error }
+    return saved.full
   }
 
   static func signature(_ file: URL, allowingAddedQuarantine: Bool = false) throws -> Data {
-    try signature(.path(file), allowingAddedQuarantine: allowingAddedQuarantine)
+    try measure(.path(file), quarantine: allowingAddedQuarantine ? .skip : .include).comparison
   }
 
   static func signature(descriptor: Int32) throws -> Data {
-    try signature(.descriptor(descriptor))
+    try measure(.descriptor(descriptor)).full
   }
 
-  private static func signature(_ file: Attributes, allowingAddedQuarantine: Bool = false) throws
-    -> Data
+  private enum Quarantine { case include, skip, allowAddition }
+
+  /// Fork the digest only at an added quarantine attribute. Both checks
+  /// then use the very same bytes, even for a multi-GiB resource fork.
+  private static func measure(_ file: Attributes, quarantine: Quarantine = .include)
+    throws -> (full: Data, comparison: Data, hasQuarantine: Bool)
   {
     func list() throws -> [String] {
       try names(file).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     }
     let keys = try list()
     var hash = SHA256()
+    var full: SHA256?
     for name in keys {
-      if allowingAddedQuarantine && name == "com.apple.quarantine" { continue }
+      let special = name == "com.apple.quarantine"
+      if special && quarantine == .skip { continue }
+      let added = special && quarantine == .allowAddition
+      if added { full = hash }
+      func update(_ bytes: UnsafeRawBufferPointer) {
+        if !added { hash.update(bufferPointer: bytes) }
+        full?.update(bufferPointer: bytes)
+      }
       try Task.checkCancellation()
       let length = file.read(name)
       let fork = name == "com.apple.ResourceFork"
       guard length >= 0, length <= (fork ? Int(UInt32.max) : 16 << 20) else { throw error }
-      hash.update(data: Data(name.utf8))
-      hash.update(data: Data([0]))
-      withUnsafeBytes(of: UInt64(length).bigEndian) { hash.update(bufferPointer: $0) }
+      Data(name.utf8).withUnsafeBytes(update)
+      withUnsafeBytes(of: UInt8(0), update)
+      withUnsafeBytes(of: UInt64(length).bigEndian, update)
       if length > 0 {
         let buffer = UnsafeMutableRawBufferPointer.allocate(
           byteCount: fork ? min(1 << 20, length) : length, alignment: 64)
@@ -154,7 +166,7 @@ package struct MacMetadata: OptionSet, Sendable {
           let count = min(length - offset, buffer.count)
           let n = file.read(name, buffer.baseAddress, count, UInt32(offset))
           guard n == count else { throw error }
-          hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: buffer[..<n]))
+          update(UnsafeRawBufferPointer(rebasing: buffer[..<n]))
           offset += n
         }
       }
@@ -163,6 +175,8 @@ package struct MacMetadata: OptionSet, Sendable {
     if !keys.isEmpty {
       guard try list().map({ Data($0.utf8) }) == keys.map({ Data($0.utf8) }) else { throw error }
     }
-    return Data(hash.finalize())
+    let compared = Data(hash.finalize())
+    let saved = full.map { Data($0.finalize()) } ?? compared
+    return (saved, compared, keys.contains("com.apple.quarantine"))
   }
 }

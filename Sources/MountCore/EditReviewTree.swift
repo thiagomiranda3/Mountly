@@ -10,28 +10,39 @@ extension EditSession {
     let device: dev_t
     let originalEntries: [String: Entry]
     let revisions: [String: Revision]
+    var hfs = false
     #if DEBUG
       var duringScan: (@Sendable (URL) throws -> Void)?
     #endif
   }
 
   /// Shared by the batch prefilter and individual metadata checks.
-  static func unchanged(_ stamp: Stamp, previous: Revision?, original: Entry?) -> Bool {
+  static func unchanged(_ stamp: Stamp, previous: Revision?, original: Entry?, hfs: Bool = false)
+    -> Bool
+  {
     guard let old = previous?.remote ?? original, !old.directory else { return false }
     if let previous { return previous.local == stamp }
+    if hfs {
+      return stamp.seconds == HFSFormat.unixTime(old.modified) && stamp.nanos == 0
+        && stamp.bytes == old.size
+    }
     // The synthetic exFAT directory timestamps use two-second UTC units.
     let time = Int(max(315_532_800, min(4_354_819_199, old.modified.timeIntervalSince1970)))
     return stamp.seconds == time / 2 * 2 && stamp.nanos == 0 && stamp.bytes == old.size
   }
 
   nonisolated func candidate(
-    _ path: String, _ s: stat, url: URL, force: Bool, previous: Revision?, original: Entry?
+    _ path: String, _ s: stat, url: URL, force: Bool, previous: Revision?, original: Entry?,
+    hfs: Bool
   ) throws -> Change? {
     guard (s.st_mode & S_IFMT) == S_IFREG else { throw invalid }
+    if hfs { try Self.requireIndependent(s) }
     let stamp = Stamp(s)
     let old = previous?.remote ?? original
     guard old?.directory != true else { throw changed }
-    if !force, Self.unchanged(stamp, previous: previous, original: original) { return nil }
+    if !force, Self.unchanged(stamp, previous: previous, original: original, hfs: hfs) {
+      return nil
+    }
     return Change(
       path: path, isNew: old == nil, stamp: stamp, previous: old, inode: s.st_ino,
       session: identity, metadata: try MacMetadata.inspect(url)
@@ -67,7 +78,7 @@ extension EditSession {
         guard previewHints[visible] == nil else { return false }
         return Self.unchanged(
           Stamp(bytes: bytes, time: time), previous: tree.revisions[path],
-          original: tree.originalEntries[path])
+          original: tree.originalEntries[path], hfs: tree.hfs)
       }
     }
     if let container = tree.container, let mount = tree.mount,
@@ -99,7 +110,7 @@ extension EditSession {
         guard
           let item = try candidate(
             path, s, url: url, force: force || hints[visible] != nil,
-            previous: tree.revisions[path], original: tree.originalEntries[path])
+            previous: tree.revisions[path], original: tree.originalEntries[path], hfs: tree.hfs)
         else { continue }
         try Task.checkCancellation()
         guard let change = try inspect(item, url) else { continue }

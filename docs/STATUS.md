@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.27
+# Mountly 1.0.0-rc.28
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,37 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC27 · Em validação
+## RC28 · Em validação
+
+### Compilação 290
+
+**[M313 · Edição em pastas grandes](BUILD.md#edição-em-pastas-grandes).** Nos discos novos, os arquivos ficam na raiz do Finder, inclusive nas pastas de 100 mil itens. Todo disco novo com edição usa HFSX, inclusive quando a primeira pasta ainda está vazia. Nos discos de leitura, o critério continua sendo 48 KiB de registros exFAT em qualquer pasta. O sistema continua usando a mesma base e a mesma camada de alterações nos discos existentes.
+
+Copiamos uma pasta com 4.096 arquivos pelo Finder para um disco exFAT vazio. Uma das 48 listagens simultâneas mostrou 3.490 nomes. Ao reabrir a mesma imagem, conferimos os 4.096 arquivos pelo nome e pelo conteúdo. Todos estavam intactos. O resultado explica por que escolher o formato só pelo tamanho inicial do catálogo deixava uma lacuna.
+
+No HFSX vazio, a cópia de entrada pelo Finder levou 2,78 s e as 48 consultas retornaram todos os nomes. Depois de ejetar e remontar o disco, o Finder copiou a pasta de volta ao Mac. Cada arquivo coincidiu com o original. O teste usou o comando de cópia do Finder, sem simular teclas ou acessar a área de transferência.
+
+Em dez rodadas, seis leitores consultaram a pasta enquanto o Mountly revisava as alterações e uma tarefa paralela gravava dados no mesmo disco. As 60 consultas identificaram os 100 mil nomes. A prévia encontrou a edição em todas as rodadas. A remontagem sem acesso ao servidor recuperou os bytes da última gravação.
+
+A ampliação de um disco mantém o formato original. Na comparação de duas imagens de teste por formato, a cópia preservou etiquetas, atributos, o *resource fork*, uma renomeação e uma exclusão após a remontagem. A verificação também inclui as permissões do HFSX e o valor da quarentena que o macOS pode acrescentar ao copiar.
+
+No [laboratório com clientes Linux](BUILD.md#edição-em-pastas-grandes), WebDAV, S3, SFTP, FTP e as duas variantes de FTPS concluíram a cópia, o envio, a preservação de duas versões concorrentes e a reabertura offline. Foram 18 montagens de HFSX no fluxo normal e outras 18 com uma interrupção entre a ejeção e o registro do fechamento. O ensaio com links recusou um caminho indireto, um arquivo com dois nomes e uma aprovação anterior à criação do segundo nome.
+
+**Repouso depois de editar.** Em uma compilação otimizada no M3 Max, montamos discos locais ocultos sobre SFTP de teste. Os observadores ficaram ativos em 1, 3 e 5 discos, respectivamente. Os demais receberam um rascunho local. Cada intervalo começou depois de pelo menos 35 segundos de estabilização. As amostras tiveram zero pedidos ao servidor, canais abertos, bytes de cache e leituras ou gravações em disco pelo processo do Mountly. A medição exclui o Finder e os serviços de imagem de disco do macOS.
+
+| Discos | Duração | CPU de um núcleo | Memória física ao fim |
+| ---: | ---: | ---: | ---: |
+| 1 | 63,35 s | 0,00043% | 24,47 MiB |
+| 5 | 64,00 s | 0,00417% | 25,88 MiB |
+| 10 | 63,35 s | 0,00295% | 27,72 MiB |
+
+São amostras breves. A variação de CPU entre cinco e dez discos não estabelece uma tendência. Veja [como repetir o teste](BUILD.md#edição-em-pastas-grandes).
+
+**[M310 · Retomada de leitura ao extrair um ZIP](BUILD.md#zip-entre-volumes-do-finder).** Durante a validação da RC27, o Mac informou que não conseguiu aplicar permissões a um arquivo extraído por SFTP e WebDAV. A comparação dos arquivos passou. Reproduzimos a recusa nos seis protocolos ao pedir um trecho final antes de reabrir para metadados. Esse pedido passa a preservar a informação de que a leitura foi interrompida. Ele nunca completa uma confirmação de entrega. Nos seis servidores de teste, o original ficou intacto após as tentativas de gravação e remoção. A edição recusada foi recuperada no Mac. O Thread Sanitizer acompanhou os 12 cenários de reabertura e as 12 extrações com `ditto`, com e sem proteção. Todas passaram. Os registros da primeira falha não identificam a ordem exata dos pedidos naquela execução.
+
+## RC27 · Substituída durante a validação
+
+A RC27 corrigiu a listagem de grandes pastas de leitura. Um disco de edição inicialmente vazio ainda podia apresentar a divergência após uma cópia grande do Finder. A [RC28](#compilação-290) inclui as correções das duas etapas. A RC27 fica como referência dos ensaios e não será distribuída.
 
 ### Compilação 289
 

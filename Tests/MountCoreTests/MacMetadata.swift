@@ -71,3 +71,41 @@ enum AttributeFixture {
   #expect(try update(fork) != large)
   #expect(try fileDigest(file) == bytes)
 }
+
+@Test func expandedAttributeProofBindsOnlyTheActualAddedQuarantine() throws {
+  let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+  defer { try? FileManager.default.removeItem(at: root) }
+  let values = ["plain", "first", "next", "different"].map { root.appending(path: $0) }
+  for (index, file) in values.enumerated() {
+    try Data("test".utf8).write(to: file, options: .withoutOverwriting)
+    try AttributeFixture.attach(file, forkSize: (1 << 20) + 17)
+    if index > 0 {
+      let stamp = Data((index == 2 ? "0081;657090ab;Fixture;" : "0081;657090aa;Fixture;").utf8)
+      let rc = stamp.withUnsafeBytes {
+        setxattr(
+          file.path, "com.apple.quarantine", $0.baseAddress, $0.count, 0,
+          XATTR_NOFOLLOW | XATTR_CREATE)
+      }
+      try #require(rc == 0)
+    }
+    if index == 3 {
+      try #require(setxattr(file.path, "z.extra", "x", 1, 0, XATTR_CREATE | XATTR_NOFOLLOW) == 0)
+    }
+  }
+  let original = try MacMetadata.signature(values[0])
+  let receipt = try MacMetadata.verifiedSignature(from: values[0], to: values[1])
+  #expect(receipt != original)
+  #expect(try MacMetadata.signature(values[1]) == receipt)
+  #expect(try MacMetadata.signature(values[1], allowingAddedQuarantine: true) == original)
+  #expect(try MacMetadata.verifiedSignature(from: values[0], to: values[2]) != receipt)
+  #expect(throws: Failure.self) {
+    try MacMetadata.verifiedSignature(from: values[1], to: values[0])
+  }
+  #expect(throws: Failure.self) {
+    try MacMetadata.verifiedSignature(from: values[1], to: values[2])
+  }
+  #expect(throws: Failure.self) {
+    try MacMetadata.verifiedSignature(from: values[0], to: values[3])
+  }
+}

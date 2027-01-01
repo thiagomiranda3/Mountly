@@ -8,7 +8,7 @@ extension Data {
   }
 }
 
-/// Read-only HFSX catalog. Node descriptor, key, offset and bitmap fields
+/// Base HFSX catalog. Node descriptor, key, offset and bitmap fields
 /// follow Apple TN1150 and the macOS SDK hfs_format.h structures.
 struct HFSTree {
   static let bytes = 32768
@@ -102,10 +102,19 @@ struct HFSTree {
 /// volumes use this layout. No bitmap or B-tree is ever edited in place.
 enum HFSFormat {
   static let block = 32768
+  private static let epoch = 2_082_844_800
+  static func unixTime(_ date: Date) -> Int { stamp(date) - epoch }
   static func stamp(_ date: Date) -> Int {
     // HFS+ counts whole seconds since the start of 1904.
     let seconds = date.timeIntervalSince1970
-    return seconds.isFinite ? Int(max(0, min(4_294_967_295, seconds + 2_082_844_800))) : 0
+    return seconds.isFinite ? Int(max(0, min(4_294_967_295, seconds + Double(epoch)))) : 0
+  }
+  static func matches(_ header: Data, size: Int) -> Bool {
+    guard header.count == 512 else { return false }
+    func number(_ offset: Int) -> Int {
+      header[offset..<(offset + 4)].reduce(0) { $0 * 256 + Int($1) }
+    }
+    return number(0) == 0x4858_0005 && number(40) == block && number(44) * block == size
   }
   static func name(_ text: String) throws -> Data {
     // Follow the system's file name decomposition, including HFS exclusions.

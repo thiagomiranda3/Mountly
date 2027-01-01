@@ -63,6 +63,7 @@ unset MOUNTLY_DRAG_ROOT MOUNTLY_DRAG_PORT
 unset MOUNTLY_MAC_FILE_TEST MOUNTLY_MAC_FILE_ROOT MOUNTLY_TRASH_TEST MOUNTLY_TRASH_POINTS MOUNTLY_TRASH_DAV
 unset MOUNTLY_COLD_FOLDER MOUNTLY_COLD_WAITS MOUNTLY_COLD_READERS
 unset MOUNTLY_COLD_NESTED MOUNTLY_COLD_API MOUNTLY_COLD_REPEATS
+unset MOUNTLY_NATIVE_EDIT MOUNTLY_PARALLEL_EDIT MOUNTLY_PARALLEL_ROUNDS MOUNTLY_GROW_EDIT
 unset MOUNTLY_LIST_LAB MOUNTLY_LIST_COUNT MOUNTLY_LIST_MOUNT MOUNTLY_LIST_REPEAT
 unset MOUNTLY_LIST_CATALOG MOUNTLY_LIST_FAULTS MOUNTLY_LIST_FALLBACK MOUNTLY_LIST_COLD MOUNTLY_LIST_SCRATCH MOUNTLY_LIST_CHANGED MOUNTLY_LIST_IDLE
 unset MOUNTLY_PACKED_PORT MOUNTLY_PACKED_COUNT MOUNTLY_PACKED_MODE MOUNTLY_PACKED_MOUNT
@@ -257,6 +258,11 @@ echo "S3 disk-backed catalogs, grouped names, selections and version changes"
 "$python" scripts/large_catalog.py --skip-build --mount --count 20053 --flat
 "$python" scripts/large_catalog.py --skip-build --tree
 "$python" scripts/large_catalog.py --skip-build --faults
+echo "Saved HFSX and legacy exFAT maps, expansion, metadata and simultaneous edits"
+MOUNTLY_NATIVE_EDIT=1 swift test --skip-build --no-parallel \
+  --filter 'expandPrivateEditableImages|mountedEditRequiresIndependentFileAndRealParents'
+MOUNTLY_GROW_EDIT=4096 swift test --skip-build --filter pasteLargeFolderOnEmptyEditableDisk
+MOUNTLY_PARALLEL_EDIT=100000 MOUNTLY_PARALLEL_ROUNDS=6 swift test --skip-build --filter parallelEditableDirectory
 echo "Concurrent edit review, cancellation and stale drafts"
 "$python" scripts/large_catalog.py --configuration debug --skip-build --mount --edit-search --count 2048 --distinct-dates
 echo "Offline edit search after the S3 origin shuts down"
@@ -335,7 +341,7 @@ echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return rename actions occupied interrupted-copy \
-    archive attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
+    archive archive-suffix attachments editor editor-race document document-empty document-race document-interrupt document-tags document-tag-conflict continuation package package-race; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py
 done

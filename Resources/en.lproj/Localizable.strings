@@ -2015,3 +2015,4 @@
 "Arraste ou cole um arquivo do Finder" = "Drag or paste a file from Finder";
 "O nome não cabe no catálogo do disco local após a normalização do macOS." = "The name is too long for the local disk catalog after macOS normalization.";
 "Limpeza de metadados do ZIP bloqueada · __MACOSX" = "ZIP metadata cleanup blocked · __MACOSX";
+"O caminho contém um link ou arquivo especial. Para enviar, escolha um arquivo comum e independente." = "The path contains a link or special file. Choose a regular, independent file to upload.";

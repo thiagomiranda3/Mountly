@@ -1691,6 +1691,41 @@ O último comando cria uma imagem local de leitura com nomes sintéticos, sem re
 
 A verificação considera o [intervalo HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4), os [resultados de PROPFIND](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1), os campos de [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html) e os [cabeçalhos e campos finais na libcurl](https://curl.se/libcurl/c/curl_easy_header.html).
 
+### Edição em pastas grandes
+
+Para testar sem credenciais pessoais, use uma sessão gráfica do macOS. Execute os comandos a partir da raiz do repositório após preparar o ambiente de testes. Acompanhe o [consumo de recursos durante as montagens](#acompanhamento-de-baterias-longas-no-mac).
+
+```sh
+MOUNTLY_NATIVE_EDIT=1 python3 scripts/test_resources.py -- swift test --filter 'expandPrivateEditableImages|mountedEditRequiresIndependentFileAndRealParents'
+MOUNTLY_PARALLEL_EDIT=100000 MOUNTLY_PARALLEL_ROUNDS=10 python3 scripts/test_resources.py -- swift test --skip-build --filter parallelEditableDirectory
+.build-fixtures/bin/python scripts/docker_lab.py --mounted --wide
+.build-fixtures/bin/python scripts/docker_lab.py --mounted --wide --interrupt-after-eject
+```
+
+O primeiro comando monta imagens esparsas de teste em HFSX e exFAT. O ensaio copia de uma base com 32 GiB adicionais para outra com 64 GiB, ejeta, reabre e confere a árvore. Inclui arquivos vazios, um arquivo com etiqueta, *resource fork* e atributo personalizado, renomeação e exclusão. Também exercita a recusa de caminhos com links. Ele não instala a cópia ampliada. Para validar a operação inteira com troca e reversão, o ensaio de ampliação da bateria de lançamento exige 129 GiB livres.
+
+No segundo comando, cada rodada usa dois leitores por API (`FileManager`, `readdir` e `getattrlistbulk`), uma prévia de alterações e uma gravação que conserva o tamanho do arquivo. Os leitores conferem cada nome, inclusive repetições. O ensaio exige sobreposição das leituras e da escrita, verifica os bytes de cada rodada e reabre a imagem desconectada.
+
+Para verificar o crescimento de um disco vazio, execute o comando abaixo com a autorização de automação do Finder já concedida ao processo de teste. Sem a variável `MOUNTLY_FINDER_NATIVE`, a cópia usa o gerenciador de arquivos do sistema. O teste usa uma pasta própria, mantém a área de transferência intacta e pode reproduzir o som normal de conclusão de uma cópia.
+
+```sh
+MOUNTLY_FINDER_NATIVE=1 MOUNTLY_GROW_EDIT=4096 python3 scripts/test_resources.py -- swift test --filter pasteLargeFolderOnEmptyEditableDisk
+```
+
+Na entrada, o Finder copia uma pasta do Mac para a raiz de um disco de edição vazio. O teste compara os nomes em 48 listagens simultâneas e confere o resultado da revisão. Após a ejeção, monta a mesma base e camada de alterações, copia a pasta para outro destino local e compara cada arquivo com a origem. Preserve os originais ao investigar qualquer divergência.
+
+Os dois comandos com `docker_lab.py` requerem Docker. Em cada protocolo, o cliente Linux prepara nomes longos no servidor descartável e grava durante a publicação do Mac. São conferidos o disco de leitura, o disco com edição, as duas versões do conflito, a reabertura sem servidor e os atributos de uma cópia recuperada. A opção `--interrupt-after-eject` encerra o primeiro processo após a ejeção e antes de registrar a conclusão. A próxima montagem precisa pedir revisão.
+
+Para repetir a medição de repouso após a edição em discos ocultos, evite montar outros volumes durante as amostras. O teste usa observadores automáticos em discos alternados e cria um rascunho local nos demais. As contagens incluem o processo do Mountly.
+
+```sh
+MOUNTLY_BENCH_TAG=Edit290 MOUNTLY_BENCH_REQUIRE_QUIET=1 MOUNTLY_BENCH_COUNTS=1,5,10 \
+  MOUNTLY_BENCH_EDIT=1 MOUNTLY_BENCH_LOCAL=1 MOUNTLY_BENCH_AUTO=mixed \
+  MOUNTLY_BENCH_HIDDEN=1 MOUNTLY_BENCH_WARMUP=35 .build-fixtures/bin/python scripts/network_benchmark.py 60
+```
+
+Os mapas antigos mantêm seus setores e a pasta virtual original, se houver. Um mapa HFSX gravável inclui as páginas de metadados e ambos os cabeçalhos dentro do arquivo de estado com verificação de integridade. Versões antigas do programa que esperam um mapa exFAT recusam esse disco. A expansão cria uma base nova e compara o conteúdo após remontá-la. A imagem só de leitura pode descartar seu índice temporário ao ejetar.
+
 ### Listagem simultânea em discos locais
 
 O ensaio com o Mountly alterna seis leitores entre `FileManager`, `readdir` e `getattrlistbulk`. Cada leitor abre seu próprio descritor. Ele verifica todos os nomes, inclusive repetições e omissões que não aparecem na contagem final. A consulta em lote confere também dispositivo, tipo e tamanho. A montagem deve terminar sem leitura de conteúdo no servidor.
@@ -1725,6 +1760,15 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive MOUNTLY
 ```
 
 O `ditto` lê uma pasta de um disco HFSX, escreve o ZIP no volume de rede e o extrai ali. Depois da ejeção, uma nova imagem abre o ZIP e copia a árvore extraída de volta ao Mac. Os ensaios com e sem proteção usam respectivamente o catálogo paginado e o comum no retorno. O verificador abre o ZIP diretamente no servidor, confere o CRC e compara cada arquivo, a pasta vazia, acentos, símbolos e o item oculto. Com proteção, a recusa de limpeza deve preservar os registros auxiliares de `__MACOSX` com os bytes exatos do arquivo compactado.
+
+Para reproduzir o pedido do fim de um arquivo antes de o macOS reabri-lo para aplicar as permissões, use o teste abaixo. O cliente fala com o serviço local de um volume de teste sem precisar montá-lo.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=archive-suffix \
+  .build-fixtures/bin/python scripts/fixtures.py
+```
+
+O cliente publica o arquivo temporário, renomeia, encerra uma leitura após os 144 KiB iniciais e pede o restante antes de solicitar outro bloqueio. A resposta precisa conter exatamente os bytes solicitados. O bloqueio deve permitir só os metadados. A tentativa de trocar o conteúdo tem de retornar HTTP 412 e deixar uma cópia local verificável. O ensaio também recusa a remoção do original. O verificador externo compara os bytes do servidor e da edição recuperada.
 
 O ensaio usa as chamadas normais de arquivo de outro processo. As janelas do Utilitário de Compressão e uma operação física de arrastar continuam no roteiro interativo.
 

@@ -70,7 +70,9 @@ struct HFSBuilder {
 
   /// Serialize the complete metadata, excluding unallocated ranges and
   /// remote data. Offsets are absolute within the immutable disk image.
-  mutating func finish(entries: Int, write: @escaping (Int, Data) throws -> Void) throws -> Int {
+  mutating func finish(
+    entries: Int, capacity: EditCapacity? = nil, write: @escaping (Int, Data) throws -> Void
+  ) throws -> Int {
     let b = Self.b
     guard files + folders.count - 1 == entries else { throw CatalogFile.damaged }
     for i in folders.indices {
@@ -96,7 +98,9 @@ struct HFSBuilder {
     }
     try catalog.drain { try tree.insert($0.key, $0.value) }
     try write(start * b, tree.finish())
-    let blocks = max(4096, start + nodes + 128)
+    // Put new free space after the immutable catalog. Reserve both headers
+    // and the larger allocation bitmap without materializing the free blocks.
+    let blocks = max(4096, start + nodes + 128) + (capacity?.bytes ?? 0) / b
     let allocation = (blocks + 8 * b - 1) / (8 * b)
     let overflow = allocation + 1
     guard overflow + 128 < firstFile, blocks <= Int(UInt32.max) else { throw CatalogFile.damaged }

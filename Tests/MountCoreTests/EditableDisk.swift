@@ -457,7 +457,7 @@ func verifySelectiveOffline(_ source: Account) async throws {
       print(
         "PASS selective offline", pass, "remaining files", try await session.offlinePlan().count)
     } catch { Issue.record(error) }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     try await session.sealAfterEjection(point)
     bridge.stop()
     rmdir(point.path)

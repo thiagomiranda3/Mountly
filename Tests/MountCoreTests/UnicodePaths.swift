@@ -228,11 +228,11 @@ private func writeThroughEditDisk(_ original: Profile, root: URL) async throws {
     }
     #expect(try await edits.review(compareContent: true).isEmpty)
   } catch {
-    try await Mount.ejectImage(disk)
+    try await Mount.ejectImage(disk, owner: bridge)
     rmdir(disk.path)
     throw error
   }
-  try await Mount.ejectImage(disk)
+  try await Mount.ejectImage(disk, owner: bridge)
   try await edits.sealAfterEjection(disk)
   rmdir(disk.path)
   print("PASS local edit disk Unicode update", p.kind.rawValue)

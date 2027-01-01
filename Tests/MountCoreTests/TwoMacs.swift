@@ -132,7 +132,7 @@
         print("PASS reopened", kind, role, records.count, "journals")
         try "ok".write(to: signal(role + "-reopened"), atomically: true, encoding: .utf8)
       } catch { Issue.record(error, "Reopen \(kind) \(role)") }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       rmdir(point.path)
     }
@@ -244,7 +244,7 @@
         try? "failed".write(to: signal(role + "-failed"), atomically: true, encoding: .utf8)
         Issue.record(error, "\(role) \(kind)")
       }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       rmdir(point.path)
     }

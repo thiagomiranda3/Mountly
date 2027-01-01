@@ -23,6 +23,10 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
     let before = await storage.statistics()
     try #require(!before.connected && before.bytes == 0)
     let root = try await session.rootURL()
+    if count >= 1024 {
+      try #require(disk.image?.isHFS == true && disk.image?.container == nil)
+      try #require(Mount.samePoint(root, point))
+    }
     let subfolder = root.appending(path: "São Paulo")
     try fm.createDirectory(at: subfolder, withIntermediateDirectories: false)
     let original = subfolder.appending(path: "Anteprojeto.txt")
@@ -83,7 +87,7 @@ func mountedEditSearch(_ profile: Profile, count: Int) async throws {
       "bytes", after.bytes - before.bytes)
     print("PASS offline edit search", count)
   } catch { Issue.record(error) }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: disk)
   try await session.sealAfterEjection(point)
   disk.stop()
   try fm.removeItem(at: scratch)

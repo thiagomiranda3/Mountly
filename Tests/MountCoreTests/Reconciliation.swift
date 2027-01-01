@@ -381,7 +381,7 @@ func verifyReconciliation(_ account: Account) async throws {
       #expect(final.count == 2)
       print("Sync test", settings.profile.kind, pass, final.map(\.path))
     } catch { Issue.record(error) }
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     bridge.stop()
     rmdir(point.path)
   }
@@ -427,12 +427,12 @@ private func verifyUnprepared(_ account: Account, root: URL, replace: () async t
     }
     print("PASS stale sector rejected before offline copy", account.profile.kind)
   } catch {
-    try await Mount.ejectImage(point)
+    try await Mount.ejectImage(point, owner: bridge)
     bridge.stop()
     rmdir(point.path)
     throw error
   }
-  try await Mount.ejectImage(point)
+  try await Mount.ejectImage(point, owner: bridge)
   bridge.stop()
   rmdir(point.path)
 }
@@ -495,10 +495,10 @@ func verifyTwoDisks(_ account: Account) async throws {
     print("PASS two disks", one.profile.kind)
   } catch { Issue.record(error) }
   if let secondMount {
-    try await Mount.ejectImage(secondMount)
+    try await Mount.ejectImage(secondMount, owner: second)
     rmdir(secondMount.path)
   }
-  try await Mount.ejectImage(firstMount)
+  try await Mount.ejectImage(firstMount, owner: first)
   rmdir(firstMount.path)
   second.stop()
   first.stop()

@@ -266,6 +266,7 @@ package actor EditSession {
       reviewGeneration &+= 1
     }
   }
+  private(set) var hfs = false
   var originalDirectories: [LocalImage.Directory]?
   var revisions = [String: Revision]() {
     didSet { reviewGeneration &+= 1 }
@@ -280,7 +281,8 @@ package actor EditSession {
   // Only allocate a file worker for an editing session that actually
   // exports or compares recovery data. Listing and sync never wait on it.
   lazy var recoveryWorker = DispatchQueue(label: "Mountly.recovery.disk", qos: .utility)
-  lazy var recoveryCatalogWorker = DispatchQueue(label: "Mountly.recovery.index", qos: .userInitiated)
+  lazy var recoveryCatalogWorker = DispatchQueue(
+    label: "Mountly.recovery.index", qos: .userInitiated)
   var recoveryReaders = [URL: Int]()
   var container: String?
   nonisolated var shadow: URL { directory.appendingPathComponent("writes.shadow") }
@@ -366,7 +368,7 @@ package actor EditSession {
     let previous = fm.fileExists(atPath: url.path)
     if expansion != nil && !previous { throw invalid }
     if previous {
-      let saved = try DiskState.read(Base.self, from: url) { $0.sealed == nil }
+      let saved = try DiskState.read(Base.self, from: url) { $0.sealed == nil && !$0.image.isHFS }
       sealed = saved.sealed == true
       guard saved.target == target else {
         throw Failure(L("Este disco pertence a outro destino. Restaure a conexão original."))
@@ -382,6 +384,8 @@ package actor EditSession {
       }
       image = try await LocalImage.build(storage, session: token)
     }
+    guard !image.isHFS || sealed else { throw invalid }
+    hfs = image.isHFS
     originalEntries = image.originals
     originalDirectories = image.directories
     for path in revisions.keys {
@@ -477,7 +481,7 @@ package actor EditSession {
 
   func attached(_ url: URL) throws {
     var s = stat()
-    guard lstat(url.path, &s) == 0, Mount.isImage(url),
+    guard lstat(url.path, &s) == 0, Mount.isImage(url, hfs: hfs),
       let live = try ShadowIntegrity.identity(shadow)
     else { throw invalid }
     liveShadow = LiveShadow(live)
@@ -520,7 +524,23 @@ package actor EditSession {
     }
   }
   func info(_ url: URL) throws -> stat {
-    try checkedInfo(url, on: device)
+    let item = try checkedInfo(url, on: device)
+    if hfs { try Self.requireIndependent(item) }
+    return item
+  }
+
+  static func requireIndependent(_ item: stat) throws {
+    guard
+      item.st_mode & S_IFMT == S_IFDIR
+        || (item.st_mode & S_IFMT == S_IFREG && item.st_nlink == 1)
+    else { throw linkedFile }
+  }
+
+  private static var linkedFile: Failure {
+    Failure(
+      L(
+        "O caminho contém um link ou arquivo especial. Para enviar, escolha um arquivo comum e independente."
+      ), 412)
   }
   nonisolated func checkedInfo(_ url: URL, on device: dev_t?) throws -> stat {
     var s = stat()
@@ -539,18 +559,42 @@ package actor EditSession {
     try checkShadow()
     guard let mount else { throw invalid }
     _ = try info(mount)
-    if let container { return mount.appendingPathComponent(container, isDirectory: true) }
+    if let container {
+      let root = mount.appendingPathComponent(container, isDirectory: true)
+      guard try info(root).st_mode & S_IFMT == S_IFDIR else { throw invalid }
+      return root
+    }
     return mount
   }
   func file(_ path: String) throws -> URL {
-    var url = try rootURL()
-    guard try pathParts(path).joined(separator: "/") == path, !path.isEmpty else { throw invalid }
-    for name in try pathParts(path) { url = url.appendingPathComponent(name) }
-    return url
+    let root = try rootURL()
+    let names = try pathParts(path)
+    guard names.joined(separator: "/") == path, !path.isEmpty else { throw invalid }
+    // HFSX permits links. A single-file review or a delayed file event
+    // must not turn an intermediate link into a second publication path.
+    if hfs {
+      let parent = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      guard parent >= 0 else { throw invalid }
+      defer { close(parent) }
+      var state = stat()
+      guard fstat(parent, &state) == 0, state.st_dev == device else { throw invalid }
+      let fd = openat(parent, path, O_EVTONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+      if fd >= 0 {
+        defer { close(fd) }
+        guard fstat(fd, &state) == 0, state.st_dev == device else { throw invalid }
+        try Self.requireIndependent(state)
+      } else if errno == ELOOP {
+        throw Self.linkedFile
+      } else if errno != ENOENT {
+        throw invalid
+      }
+    }
+    return root.appendingPathComponent(path, isDirectory: false)
   }
   func candidate(_ path: String, _ s: stat, url: URL, force: Bool) throws -> Change? {
     try candidate(
-      path, s, url: url, force: force, previous: revisions[path], original: originalEntries[path])
+      path, s, url: url, force: force, previous: revisions[path], original: originalEntries[path],
+      hfs: hfs)
   }
   static func auxiliary(_ name: String) -> Bool {
     [
@@ -568,7 +612,7 @@ package actor EditSession {
     guard let device else { throw invalid }
     let tree = ReviewTree(
       root: root, mount: mount, container: container, device: device,
-      originalEntries: originalEntries, revisions: revisions)
+      originalEntries: originalEntries, revisions: revisions, hfs: hfs)
     #if DEBUG
       var instrumented = tree
       instrumented.duringScan = duringScan
@@ -810,6 +854,7 @@ extension EditSession {
       guard fstat(fd, &s) == 0, s.st_dev == device, (s.st_mode & S_IFMT) == S_IFREG,
         s.st_ino == change.inode, Stamp(s) == change.stamp
       else { throw changed }
+      if hfs { try Self.requireIndependent(s) }
       let output = try JournalWriter(journal, progress: progress?.step(.saving))
       var hash = SHA256()
       var received: Int64 = 0
@@ -1039,7 +1084,8 @@ func readStableBytes(
     throw Failure(L("Leitura incompleta."))
   }
   // A single bounded buffer even on long synchronous scans outside a run loop.
-  let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: min(1 << 20, max(1, Int(info.st_size))), alignment: 64)
+  let buffer = UnsafeMutableRawBufferPointer.allocate(
+    byteCount: min(1 << 20, max(1, Int(info.st_size))), alignment: 64)
   defer { buffer.deallocate() }
   // Never chase an appending writer. Bound the work by the original
   // size and reject a short or changing file, even on a coarse clock.

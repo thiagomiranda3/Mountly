@@ -94,7 +94,7 @@
       } catch {
         Issue.record(error)
       }
-      try await Mount.ejectImage(point)
+      try await Mount.ejectImage(point, owner: bridge)
       bridge.stop()
       rmdir(point.path)
     }
