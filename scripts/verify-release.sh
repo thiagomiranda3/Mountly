@@ -320,14 +320,18 @@ echo "Reviewed S3 uploads with concurrent case-sensitive keys"
 MOUNTLY_MINIO="" MOUNTLY_S3_SERVER="" MOUNTLY_EXPLORER=1 "$python" scripts/fixtures.py
 echo "Protocols, disk images, Finder and Quick Look"
 for operation in visibility race companions conflict flush move-failure copy metadata return actions occupied \
-    document document-empty document-race document-interrupt document-tags document-tag-conflict; do
+    document document-empty document-race document-interrupt document-tags document-tag-conflict continuation; do
   echo "Finder $operation across the six direct providers"
   MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" "$python" scripts/fixtures.py
 done
 MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP=race MOUNTLY_FINDER_GUARD=1 "$python" scripts/fixtures.py
-for operation in document document-empty document-race document-interrupt document-tags document-tag-conflict; do
+for operation in document document-empty document-race document-interrupt document-tags document-tag-conflict continuation; do
     bulk=""
     if [[ "$operation" == document ]]; then bulk=all; fi
+    paired=0
+    reads=1
+    if [[ "$operation" == document-tags ]]; then paired=1; reads=8; fi
+    MOUNTLY_FINDER_TAGGED_PAIR="$paired" MOUNTLY_FINDER_TAGGED_READS="$reads" \
     MOUNTLY_FINDER_BULK_READ="$bulk" MOUNTLY_MINIO="$minio" MOUNTLY_FINDER_ROUNDTRIP="$operation" MOUNTLY_FINDER_GUARD=1 \
         MOUNTLY_FINDER_DAV_QUOTED=1 "$python" scripts/fixtures.py
 done

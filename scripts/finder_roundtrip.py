@@ -16,7 +16,7 @@ DOCUMENT_TESTS = (
 )
 ROUNDTRIPS = (
     "occupied", "actions", "copy", "return", "race", "companions", "conflict",
-    "flush", "move-failure", "metadata", *DOCUMENT_TESTS,
+    "flush", "move-failure", "metadata", "continuation", *DOCUMENT_TESTS,
 )
 BUCKET = "mountly-test"
 LEAF = "Studio/Localização + #1.txt"
@@ -364,6 +364,11 @@ def run(base, root, store, env):
     # Never recurse into the mount points from a TemporaryDirectory cleanup.
     target = Path(tempfile.mkdtemp(prefix="mountly-finder-", dir=base))
     mode = env["MOUNTLY_FINDER_ROUNDTRIP"]
+    if mode == "continuation":
+        continuation = {
+            "Small": b"m" * 4101, "._Report": b"m" * 265955, "Large": b"m" * ((2 << 20) + 283),
+            "Changed": b"m" * 265955,
+        }
     bulk = env.get("MOUNTLY_FINDER_BULK_READ")
     if bulk:
         check(mode == "document" and bulk in ("all", *DIRECT), "Expected a bulk document run")
@@ -386,6 +391,8 @@ def run(base, root, store, env):
             (target / f"Download-{kind}").mkdir()
             seed = {"Upload/": b"", "Between/": b""}
             seed.update({"Remote/" + k: v for k, v in selection(kind).items()})
+        elif mode == "continuation":
+            seed = continuation
         elif mode == "document-tag-conflict":
             seed = {name + "/Document.txt": b"Original" for name in ATTRIBUTE_CASES if name != "fresh"}
             seed["fresh/"] = b""
@@ -529,6 +536,10 @@ def run(base, root, store, env):
                 verify("Mac return from " + kind, observed_disk(target / f"Returned-{kind}"), tree())
             except (RuntimeError, OSError) as exc:
                 errors.append(str(exc))
+        elif mode == "continuation":
+            expected = dict(continuation)
+            original = expected["Changed"]
+            expected["Changed"] = original[:12] + b"l" + original[13:]
         elif mode == "document-tag-conflict":
             try:
                 verify_attribute_conflicts(kind, target, observed_server(root, store, kind))

@@ -220,6 +220,12 @@
     switch env["MOUNTLY_FINDER_ROUNDTRIP"] {
     case "copy": try await lab.exerciseCopies()
     case "return": try await lab.exerciseReturn()
+    case "continuation":
+      for kind in fixtureProviders {
+        do { try await lab.exerciseContinuation(kind) } catch {
+          Issue.record(error, "Read continuation on \(kind.rawValue)")
+        }
+      }
     case "document": try await lab.exerciseDocuments()
     case "document-tag-conflict":
       for kind in fixtureProviders {

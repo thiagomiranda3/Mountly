@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 275
+
+**[M308 · Retomar uma leitura sem perder os atributos](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Antes da correção, os seis serviços recusavam todos os 18 pedidos legítimos de continuação por data reproduzidos a partir do tráfego da montagem. O macOS podia devolver a cópia do documento sem a etiqueta, o atributo personalizado e o arquivo de recursos. A [compilação 274](#compilação-274) descreve a falha observada.
+
+Quando o macOS pede o fim de um arquivo já aberto, o Mountly procura uma leitura integral da mesma sessão, caminho e versão. Confere novamente o conteúdo inteiro com SHA-256 em uma leitura independente e só então entrega o intervalo. A data sozinha nunca autoriza a operação. O histórico mantém até 128 comprovantes de até dez minutos, sem reter o conteúdo nem agendar trabalho em repouso. Uma data reutilizada para conteúdos diferentes ou um comprovante descartado podem impedir a retomada. Essa proteção é específica para a montagem nativa e não muda a validação dos demais clientes HTTP.
+
+Nos seis serviços, os 18 pedidos válidos passaram, com o intervalo em memória ou em arquivo temporário. Os seis pedidos após mudança de um byte no trecho inicial foram recusados. O teste da verificação do conteúdo também recusou essa alteração nos dois tamanhos de intervalo mesmo usando os metadados atuais do servidor. Em duas rodadas com montagens aos pares, as 480 cópias sem proteção contra exclusões e as 960 com proteção conservaram os atributos esperados para cada tipo de salvamento. Os testes usam FileManager e comparam os resultados com os de um disco local.
+
 ### Compilação 274
 
 **[M311 · Limpeza antes de publicar e após reconexão](BUILD.md#cópia-entre-volumes-e-conflitos-no-finder).** Um cliente independente pode criar arquivos na pasta de trabalho que o AppKit abriu para salvar um documento. Na simulação sem proteção contra exclusões, o servidor aceitou a remoção de um desses arquivos antes da troca e de outro depois de invalidar a sessão. A leitura direta confirmou as 12 ausências nos seis serviços de teste.

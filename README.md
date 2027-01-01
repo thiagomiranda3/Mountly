@@ -53,6 +53,8 @@ Selecione arquivos ou pastas, pressione ⌘C, abra o destino e pressione ⌘V. O
 
 Em um disco de edição, a cópia entra no disco local. O envio ao servidor segue a configuração dessa conexão. Em um volume de rede gravável, o Mountly registra os dados no Mac e confere a publicação no servidor. Consulte as [restrições de cada modo](docs/BACKLOG.md#experiência-nativa-do-finder-para-a-10).
 
+No volume de rede, o macOS pode interromper e reabrir a leitura de um arquivo ou de seus atributos. Se pedir o restante usando apenas a data, o Mountly precisa reler o arquivo no servidor para confirmar que a parte já recebida pertence à mesma versão. Isso pode aumentar o tráfego durante a cópia.
+
 **Se o nome já existir**, o Finder pode tentar apagar o destino antes de substituir. No S3 com histórico e no WebDAV, a [proteção de exclusão](#proteger-exclusões-de-rede-pelo-finder) exige que a versão anterior seja preservada. Em FTP, FTPS e SFTP, essa proteção bloqueia o pedido de apagar. Escolha **Manter Ambos** quando disponível ou use outro nome para a cópia. Para duplicar na mesma pasta, selecione o arquivo e pressione ⌘D.
 
 **Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira **Ver pendências**. O Finder pode indicar que a cópia terminou mesmo se o servidor recusar a gravação ao fechar o arquivo. Alguns aplicativos podem até remover a origem ao mover entre discos. Se houver um aviso, [resgate o arquivo no Mac](docs/RECOVERY.md#conflito-ao-copiar-ou-mover-pelo-finder) antes de repetir a operação.

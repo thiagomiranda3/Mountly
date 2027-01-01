@@ -416,7 +416,7 @@ async def main():
 
         from finder_roundtrip import DOCUMENT_TESTS
         finder_replacement = (
-            os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in ("occupied", *DOCUMENT_TESTS)
+            os.getenv("MOUNTLY_FINDER_ROUNDTRIP") in ("occupied", "continuation", *DOCUMENT_TESTS)
             and os.getenv("MOUNTLY_FINDER_DAV_QUOTED") == "1"
         )
 

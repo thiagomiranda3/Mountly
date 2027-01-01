@@ -364,8 +364,18 @@ package final class Bridge: @unchecked Sendable {
         let sentRange = request.method == "GET" ? h["range"] : nil
         let nativeRange = sentRange != nil && nativeGET
         let requested: String?
+        var datedResume = false
         if let raw = sentRange, raw.prefix(6).lowercased() == "bytes=", conditions.permitsRange(e) {
           requested = raw.hasPrefix("bytes=") ? raw : "bytes=" + raw.dropFirst(6)
+        } else if tracked, webDAVFS, checkpoint == nil,
+          let raw = sentRange, raw.hasPrefix("bytes="), raw.hasSuffix("-"),
+          let validator = h["if-range"], validator == fields["Last-Modified"]
+        {
+          // WebDAVFS may reopen an incomplete local file using a date.
+          // Only a verified digest of the entire earlier GET allows this
+          // suffix. HTTPConditions never treats a date as a strong tag.
+          requested = raw
+          datedResume = true
         } else {
           // A full 200 in place of a native range would start at the wrong byte.
           if nativeRange {
@@ -412,7 +422,8 @@ package final class Bridge: @unchecked Sendable {
           if tracked {
             try await nativeReads.send(
               io, storage: storage, path: path, entry: e, range: range,
-              session: token, status: status, fields: fields, ticket: ticket, receipt: &receipt)
+              session: token, status: status, fields: fields, ticket: ticket, receipt: &receipt,
+              datedResume: datedResume)
             complete = true
             return
           }
