@@ -3,7 +3,20 @@ import SwiftUI
 
 extension ReadActivity.Interruption {
   var title: String {
-    attributes ? L("Leitura de atributos interrompida") : L("Leitura interrompida")
+    if cause == .earlier { return L("Outras leituras interrompidas") }
+    return attributes ? L("Leitura de atributos interrompida") : L("Leitura interrompida")
+  }
+
+  static func summary(_ issues: [Self]) -> String {
+    guard let latest = issues.first else { return "" }
+    let title: String
+    if issues.count == 1 {
+      title = latest.title
+    } else {
+      let number = issues.last?.cause == .earlier ? "\(issues.count - 1)+" : "\(issues.count)"
+      title = L("Avisos de leitura") + " (" + number + ")"
+    }
+    return [title, latest.filename].compactMap { $0 }.joined(separator: " · ")
   }
 }
 
@@ -94,6 +107,8 @@ struct SystemReads: View {
 
   private func guidance(_ issue: ReadActivity.Interruption) -> String {
     switch issue.cause {
+    case .earlier:
+      L("Há avisos anteriores fora desta lista. Confira também as cópias anteriores deste disco.")
     case .changed where issue.attributes:
       L("Confira a versão dos atributos na origem e faça uma nova cópia com outro nome.")
     case .missing where issue.attributes:
@@ -117,6 +132,18 @@ struct SystemReads: View {
     }
   }
 
+  @ViewBuilder func interrupted(_ issues: [ReadActivity.Interruption]) -> some View {
+    ForEach(issues.prefix(2)) { issue in interrupted(issue) }
+    if issues.count > 2 {
+      DisclosureGroup {
+        ForEach(issues.dropFirst(2)) { issue in interrupted(issue) }
+      } label: {
+        Text(L("Mais avisos de leitura") + " (\(issues.count - 2))").font(.caption.bold())
+      }
+      .padding(.bottom, 6)
+    }
+  }
+
   func interrupted(_ issue: ReadActivity.Interruption) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       HStack {
@@ -130,7 +157,9 @@ struct SystemReads: View {
           Image(systemName: "xmark.circle")
         }
         .buttonStyle(.borderless).help(L("Dispensar aviso de leitura"))
-        .accessibilityLabel(L("Dispensar aviso de leitura"))
+        .accessibilityLabel(
+          [L("Dispensar aviso de leitura"), name, issue.filename].compactMap { $0 }.joined(
+            separator: " · "))
       }
       Text([name, issue.filename].compactMap { $0 }.joined(separator: " · "))
         .lineLimit(1).truncationMode(.middle).font(.caption.bold())

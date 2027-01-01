@@ -13,7 +13,9 @@ Se uma pasta grande parecer incompleta, interrompa a movimentação, preserve a 
 
 ## Leitura interrompida pelo Finder
 
-Clique no aviso laranja da conexão. Ele abre **Transferências** com a última falha desse volume no início da lista. Se aparecer **Leitura de atributos interrompida**, o arquivo local pode ter o conteúdo esperado e mesmo assim estar sem etiquetas, atributos personalizados ou recursos usados pelo aplicativo.
+Clique no aviso laranja da conexão. Ele abre **Transferências** com a última falha desse volume no início da lista. Os dois avisos mais recentes aparecem juntos. Abra **Mais avisos de leitura** para ver os demais. Cada conexão guarda até 16 avisos em memória. Um sinal de mais na contagem indica falhas anteriores fora da lista. Ejetar ou invalidar a sessão limpa esses avisos de leitura.
+
+Se aparecer **Leitura de atributos interrompida**, o arquivo local pode ter o conteúdo esperado e mesmo assim estar sem etiquetas, atributos personalizados ou recursos usados pelo aplicativo.
 
 1. Preserve o original e eventuais edições feitas nos dois lados. Não mova nem apague a origem ao conferir uma cópia.
 2. Confira o arquivo na origem. Se a conexão caiu, restabeleça o acesso. Se os atributos sumiram na origem, procure uma [versão anterior](#etiquetas-após-salvar).

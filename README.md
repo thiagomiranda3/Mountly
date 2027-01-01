@@ -63,7 +63,7 @@ No SFTP, FTP, FTPS e WebDAV, você pode renomear uma pasta e movê-la para outra
 
 **Se o nome já existir**, o Finder pode tentar apagar o destino antes de substituir. No S3 com histórico e no WebDAV, a [proteção de exclusão](#proteger-exclusões-de-rede-pelo-finder) exige que a versão anterior seja preservada. Em FTP, FTPS e SFTP, essa proteção bloqueia o pedido de apagar. Escolha **Manter Ambos** quando disponível ou use outro nome para a cópia. Para duplicar na mesma pasta, selecione o arquivo e pressione ⌘D.
 
-**Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver o motivo. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.
+**Se a barra de menus mostrar uma exclamação**, abra o Mountly e confira o aviso na conexão. Em caso de [leitura interrompida](docs/RECOVERY.md#leitura-interrompida-pelo-finder), clique no aviso para ver os arquivos afetados em **Transferências**. Dispensar um aviso preserva os demais. Se o aviso mencionar atributos, a cópia pode ter chegado sem etiquetas ou outros dados do Mac.
 
 **Se houver conflito ao salvar no editor**, mantenha a janela aberta. Em **Ver pendências**, use [**Salvar documento e atributos…**](docs/RECOVERY.md#gravação-interrompida-no-editor) quando disponível. Confira o arquivo recuperado antes de fechar o editor. Em APFS e HFS+, a cópia recupera as etiquetas reconhecidas do Finder. O arquivo `.appledouble` separado mantém todos os atributos recebidos.
 

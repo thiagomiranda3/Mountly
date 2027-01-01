@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.34
+# Mountly 1.0.0-rc.35
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,19 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC34 · Em desenvolvimento
+## RC35 · Em desenvolvimento
+
+### Compilação 312
+
+**[M311 · Conservar os dois avisos de leitura](BUILD.md#avisos-de-leitura-no-aplicativo-empacotado).** No mesmo volume SFTP, o servidor fechou a primeira conexão após 1.050.000 bytes e a segunda após 8.010.000. Antes, o segundo aviso substituía o primeiro e tirava o indicador do Finder do primeiro arquivo. Os dois avisos agora aparecem em **Transferências**. Fechar um deles preserva o outro. Um arquivo com o mesmo nome em outra pasta ficou sem marca.
+
+O volume mantém em memória até 16 avisos recentes, separando o conteúdo de seus atributos. Ao ultrapassar o limite, o menu também sinaliza avisos mais antigos. Os dados de identificação se limitam ao nome do arquivo e ao resumo SHA-256 do caminho. O indicador do Finder compara os bytes exatos. A lista não cria temporizadores, gravações ou chamadas de rede. O encerramento da sessão a limpa.
+
+Após restaurar o SFTP, as duas novas cópias passaram na comparação de 16.711.685 bytes, com os originais intactos. O ensaio usou a montagem do aplicativo, a visualização do menu e a consulta de estado que atende à extensão do Finder. A presença visual dos indicadores depende da extensão ativa no Mac.
+
+O ensaio passou em português na configuração de depuração e em inglês na compilação otimizada de teste. Passaram 1.024 testes Swift, incluindo 500 falhas sucessivas e o descarte simultâneo de avisos. O Thread Sanitizer acompanhou 14 testes focados.
+
+## RC34 · Em validação
 
 ### Compilação 311
 

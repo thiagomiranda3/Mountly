@@ -178,6 +178,10 @@
     do {
       try await Task.sleep(for: .milliseconds(200))
       guard NSApp.activationPolicy() == .accessory else { throw Failure("Dock icon enabled") }
+      if let lab = ProcessInfo.processInfo.environment["MOUNTLY_WARNING_FOLDER"] {
+        try await exerciseInterruptedReads(model, ids: &ids, lab: lab)
+        exit(0)
+      }
       #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if let mode = env["MOUNTLY_PROMISE_WINDOW"] {

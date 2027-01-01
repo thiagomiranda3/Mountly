@@ -37,11 +37,15 @@ package final class ReadActivity: Sendable {
     }
   }
 
-  /// Keep the last failed source read in memory. Neither destination
+  // Bound memory even if a client reads thousands of unavailable items.
+  // No timers, full paths, credentials or server messages in this list.
+  static let interruptionLimit = 16
+
+  /// Keep recent failed source reads in memory. Neither destination
   /// errors nor Finder cancellations can be inferred from that event.
   package struct Interruption: Identifiable, Sendable {
     package enum Cause: Sendable {
-      case changed, missing, access, unavailable, unverified, space
+      case changed, missing, access, unavailable, unverified, space, earlier
     }
     package let id = UUID()
     package let date: Date
@@ -55,6 +59,16 @@ package final class ReadActivity: Sendable {
       guard let filename, let pathID, path.remoteName?.utf8.elementsEqual(filename.utf8) == true
       else { return false }
       return pathID == Data(SHA256.hash(data: Data(path.utf8)))
+    }
+
+    /// A single batch can contain multiple failures with the same
+    /// basename. Hash a candidate path at most once, only on a name hit.
+    package static func contains(_ path: String, in issues: [Self]) -> Bool {
+      guard !issues.isEmpty, let leaf = path.remoteName,
+        issues.contains(where: { $0.filename?.utf8.elementsEqual(leaf.utf8) == true })
+      else { return false }
+      let digest = Data(SHA256.hash(data: Data(path.utf8)))
+      return issues.contains { $0.pathID == digest }
     }
 
     package init(
@@ -92,7 +106,7 @@ package final class ReadActivity: Sendable {
     var epoch: UInt64 = 0
     var preparing = [Preparation]()
     var nextProgress: ContinuousClock.Instant?
-    var interruption: Interruption?
+    var interruptions = [Interruption]()
     // Ordered from most to least recently read. A sequential read needs
     // only a byte comparison with the first path, no hashing or new buffer.
     var files = [(name: String, burst: Burst)]()
@@ -213,7 +227,8 @@ package final class ReadActivity: Sendable {
     if let updates { for sink in updates { sink.yield(()) } }
   }
 
-  package var interruption: Interruption? { state.withLock { $0.interruption } }
+  package var interruptions: [Interruption] { state.withLock { $0.interruptions } }
+  package var interruption: Interruption? { state.withLock { $0.interruptions.first } }
 
   func failed(_ path: String?, error: Error, date: Date = .now, attributes: Bool = false) {
     // NWConnection errors belong to the local consumer. Finder closes
@@ -236,14 +251,20 @@ package final class ReadActivity: Sendable {
     let item = Interruption(
       date: date, filename: name, cause: cause, path: path, attributes: attributes)
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
-      if let last = value.interruption, last.cause == cause, last.pathID == item.pathID,
-        last.attributes == attributes,
-        (last.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8),
-        abs(date.timeIntervalSince(last.date)) < 1
-      {
-        return []
+      if let index = value.interruptions.firstIndex(where: {
+        $0.cause != .earlier && $0.pathID == item.pathID && $0.attributes == attributes
+          && ($0.filename ?? "").utf8.elementsEqual((item.filename ?? "").utf8)
+      }) {
+        let previous = value.interruptions[index]
+        if previous.cause == cause && abs(date.timeIntervalSince(previous.date)) < 1 { return [] }
+        value.interruptions.remove(at: index)
       }
-      value.interruption = item
+      value.interruptions.insert(item, at: 0)
+      let limit = Self.interruptionLimit
+      if value.interruptions.count > limit && value.interruptions[limit].cause != .earlier {
+        value.interruptions.removeSubrange(limit...)
+        value.interruptions.append(Interruption(date: date, filename: nil, cause: .earlier))
+      }
       return Array(value.listeners.values) + Array(value.warnings.values)
     }
     for sink in sinks { sink.yield(()) }
@@ -251,8 +272,8 @@ package final class ReadActivity: Sendable {
 
   package func dismiss(_ id: UUID) {
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
-      guard value.interruption?.id == id else { return [] }
-      value.interruption = nil
+      guard let index = value.interruptions.firstIndex(where: { $0.id == id }) else { return [] }
+      value.interruptions.remove(at: index)
       return Array(value.listeners.values) + Array(value.warnings.values)
     }
     for sink in sinks { sink.yield(()) }
@@ -270,20 +291,20 @@ package final class ReadActivity: Sendable {
     }
   }
 
-  /// The existing idle callback frees recent paths. Keep one failure
-  /// basename until dismissal, ejection or invalidation of the session.
+  /// Retire recent paths on idle. Retain a bounded list of interrupted
+  /// reads until dismissal, ejection or invalidation of the session.
   func retire(unlessNewerThan cutoff: ContinuousClock.Instant? = nil) {
     let sinks = state.withLock { value -> [AsyncStream<Void>.Continuation] in
       if let cutoff {
         guard let last = value.total?.last, last <= cutoff else { return [] }
       } else {
         value.epoch &+= 1
-        guard value.total != nil || value.interruption != nil || !value.preparing.isEmpty else {
+        guard value.total != nil || !value.interruptions.isEmpty || !value.preparing.isEmpty else {
           return []
         }
         value.preparing.removeAll()
         value.nextProgress = nil
-        value.interruption = nil
+        value.interruptions.removeAll()
       }
       value.total = nil
       value.files.removeAll()
@@ -322,7 +343,7 @@ package final class ReadActivity: Sendable {
       }
       let active = state.withLock { value in
         value.listeners[id] = sink
-        return value.total != nil || value.interruption != nil || !value.preparing.isEmpty
+        return value.total != nil || !value.interruptions.isEmpty || !value.preparing.isEmpty
       }
       if active { sink.yield(()) }
     }

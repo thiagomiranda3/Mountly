@@ -2639,6 +2639,17 @@ MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=source-paths \
 
 O comando usa a operação de cópia do Finder com uma montagem oculta de S3 e 50 pastas de origem. Cada uma contém um documento e uma pasta vazia. O ensaio confere os originais no Mac e, depois da ejeção, os nomes, os bytes, todas as versões e a ausência de exclusões no MinIO. A mesma rodada sem `MOUNTLY_FINDER_NATIVE` usa `FileManager`. O caso `companions` envia também registros quase idênticos ao controle, mas com FinderInfo, bytes no mapa de recursos ou tamanho de origem desconhecido. Eles precisam permanecer íntegros nos seis servidores.
 
+### Avisos de leitura no aplicativo empacotado
+
+O ensaio sobe um servidor SFTP descartável e executa o app de teste, com identificador separado e a conta do laboratório. A montagem fica fora do Finder. O aplicativo copia dois arquivos com `FileManager`, exige uma falha no começo da primeira leitura e outra perto do fim da segunda. Sem injetar avisos, confere o estado da barra de menus, renderiza **Transferências** e consulta os indicadores pelo mesmo método que atende ao Finder.
+
+```sh
+MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_MOUNTED_WARNINGS=1 \
+  MOUNTLY_WARNING_OPTIMIZED=1 MOUNTLY_LANG=pt-BR .build-fixtures/bin/python scripts/fixtures.py
+```
+
+Com `MOUNTLY_WARNING_OPTIMIZED=1`, o binário usa a compilação otimizada do laboratório de desempenho. Sem essa opção, usa a de depuração. A imagem do painel fica em `.build/views/pt-BR/interrupted-reads.png`. Use `MOUNTLY_LANG=en` para conferir a versão em inglês. O teste fecha o aviso mais recente e verifica se o anterior continua acessível. Depois libera as leituras no servidor, copia os arquivos de novo e ejeta. A conferência independente exige os dois originais, as duas cópias completas e nenhum arquivo parcial.
+
 ### Revalidar uma cópia do macOS
 
 Na bateria `continuation`, o cliente primeiro lê o arquivo inteiro. Outro escritor troca um byte que o pedido de retomada não inclui. O laboratório de FTP reaplica a mesma data às duas gravações em FTP, FTPS explícito e FTPS implícito. Nos outros três serviços o teste simula uma versão mais recente em cache. O pedido do volume com `If-Modified-Since` deve receber o conteúdo atual, inclusive o prefixo. Para um cliente HTTP comum, a [validação por data](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.3) permanece habilitada.

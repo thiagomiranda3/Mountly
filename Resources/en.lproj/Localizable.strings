@@ -2051,3 +2051,7 @@
 "Escolha um nome novo no Mac. A pendência será mantida." = "Choose a new name on this Mac. The pending file will be kept.";
 " byte recebido" = " byte received";
 " bytes recebidos" = " bytes received";
+"Avisos de leitura" = "Read warnings";
+"Outras leituras interrompidas" = "Other interrupted reads";
+"Mais avisos de leitura" = "More read warnings";
+"Há avisos anteriores fora desta lista. Confira também as cópias anteriores deste disco." = "Some earlier warnings are no longer listed. Check your earlier copies from this volume as well.";

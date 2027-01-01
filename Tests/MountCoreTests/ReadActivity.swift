@@ -117,7 +117,7 @@ import Testing
   #expect(meter.interruption == nil)
 }
 
-@Test func readIssueRedactsPathsAndKeepsOnlyOneNotice() {
+@Test func readIssueRedactsPathsAndBoundsTheList() throws {
   let meter = ReadActivity()
   meter.failed("area/item", error: StagingSpace.full)
   #expect(meter.interruption?.cause == .space)
@@ -133,6 +133,18 @@ import Testing
   for i in 0..<500 { meter.failed("folder/\(i)", error: Failure("rejected", 401)) }
   #expect(meter.interruption?.filename == "499")
   #expect(meter.interruption?.cause == .access)
+  let recent = meter.interruptions
+  #expect(recent.count == ReadActivity.interruptionLimit + 1)
+  let overflow = try #require(recent.last)
+  #expect(overflow.cause == .earlier && overflow.filename == nil)
+  #expect(!ReadActivity.Interruption.contains("folder/0", in: recent))
+  #expect(ReadActivity.Interruption.contains("folder/499", in: recent))
+  meter.failed("folder/500", error: Failure("test", 401))
+  meter.dismiss(overflow.id)
+  #expect(meter.interruptions.last?.cause == .earlier)
+  #expect(meter.interruptions.count == recent.count)
+  for issue in meter.interruptions { meter.dismiss(issue.id) }
+  #expect(meter.interruptions.isEmpty)
 }
 
 @Test func readActivityPreparationIsBoundedAndSessionSpecific() async throws {
@@ -196,4 +208,67 @@ import Testing
   #expect(meter.interruption?.id == metadata.id)
   meter.retire()
   #expect(meter.interruption == nil)
+}
+
+@Test func readIssuesKeepExactNamesAndSeparateDataFromAttributes() throws {
+  let meter = ReadActivity()
+  let first = "Private/Caf\u{e9}.txt"
+  let second = "Other/Caf\u{e9}.txt"
+  let decomposed = "Private/Cafe\u{301}.txt"
+  let now = Date()
+  let cut = Failure("test-only", 503)
+  meter.failed(first, error: cut, date: now)
+  let original = try #require(meter.interruption)
+  meter.failed(second, error: cut, date: now)
+  let other = try #require(meter.interruption)
+  meter.failed(first, error: cut, date: now)
+  #expect(meter.interruptions.map(\.id) == [other.id, original.id])
+  #expect(ReadActivity.Interruption.contains(first, in: meter.interruptions))
+  #expect(ReadActivity.Interruption.contains(second, in: meter.interruptions))
+  #expect(!ReadActivity.Interruption.contains(decomposed, in: meter.interruptions))
+  #expect(!ReadActivity.Interruption.contains("Café.txt", in: meter.interruptions))
+  meter.failed(first, error: cut, date: now, attributes: true)
+  let attributes = try #require(meter.interruption)
+  meter.failed(first, error: Failure("version", 412), date: now.addingTimeInterval(1))
+  let replaced = try #require(meter.interruption)
+  meter.dismiss(original.id)
+  #expect(meter.interruptions.map(\.id) == [replaced.id, attributes.id, other.id])
+  meter.dismiss(replaced.id)
+  #expect(meter.interruptions.first?.attributes == true)
+  #expect(ReadActivity.Interruption.contains(first, in: meter.interruptions))
+  meter.dismiss(attributes.id)
+  #expect(!ReadActivity.Interruption.contains(first, in: meter.interruptions))
+  #expect(ReadActivity.Interruption.contains(second, in: meter.interruptions))
+  meter.retire(unlessNewerThan: .now)
+  #expect(meter.interruption?.id == other.id)
+  meter.retire()
+  #expect(meter.interruptions.isEmpty)
+}
+
+@Test func readIssuesSurviveConcurrentReportsAndDismissals() async throws {
+  let meter = ReadActivity()
+  let names = (0..<ReadActivity.interruptionLimit).map { "Photos/\($0).jpg" }
+  let moment = Date()
+  await withTaskGroup(of: Void.self) { group in
+    for i in 0..<(names.count * 8) {
+      let name = names[i % names.count]
+      group.addTask { meter.failed(name, error: Failure("gone", 410), date: moment) }
+    }
+  }
+  let observed = meter.interruptions
+  #expect(observed.count == names.count)
+  #expect(names.allSatisfy { ReadActivity.Interruption.contains($0, in: observed) })
+  await withTaskGroup(of: Void.self) { group in
+    for (i, item) in observed.enumerated() {
+      group.addTask { meter.dismiss(item.id) }
+      // Replace every second item. An old dismissal may race the new failure.
+      if i.isMultiple(of: 2), let name = item.filename {
+        group.addTask { meter.failed("Photos/" + name, error: Failure("new", 503), date: moment) }
+      }
+    }
+  }
+  let current = meter.interruptions
+  #expect(current.count == names.count / 2)
+  #expect(current.allSatisfy { $0.cause == .unavailable })
+  #expect(Set(current.map(\.id)).isDisjoint(with: observed.map(\.id)))
 }

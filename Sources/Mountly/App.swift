@@ -478,13 +478,13 @@ struct Panel: View {
         .buttonStyle(.link).font(.caption).foregroundStyle(.orange)
         .help(L("Transferências"))
       }
-      if let issue = model.readIssues[id] {
+      if let notices = model.readIssues[id] {
         Button {
           selectedRead = id
           activity = true
         } label: {
           Label(
-            [issue.title, issue.filename].compactMap { $0 }.joined(separator: " · "),
+            ReadActivity.Interruption.summary(notices),
             systemImage: "exclamationmark.triangle")
             .lineLimit(2).truncationMode(.middle)
         }
@@ -515,11 +515,11 @@ struct Panel: View {
   }
   private var readWarnings: some View {
     ForEach(warningProfiles(startingWith: selectedRead)) { p in
-      if let issue = model.readIssues[p.id], let bridge = model.bridges[p.id] {
+      if let notices = model.readIssues[p.id], let bridge = model.bridges[p.id] {
         SystemReads(
           name: p.name, meter: bridge.storage.readActivity,
           readOnlyDisk: bridge.isLocal && bridge.edits == nil
-        ).interrupted(issue)
+        ).interrupted(notices)
       }
     }
   }

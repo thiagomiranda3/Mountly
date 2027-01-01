@@ -361,7 +361,7 @@ class InterruptedMoveServer(FaultServer):
             raise RuntimeError("Missing SFTP read or connection loss for a source file")
         if cls.restored != (set(cls.limits) if retry else set()):
             raise RuntimeError("Unexpected reads after service restoration")
-        print("PASS both moves reached the SFTP read failure, retry", retry)
+        print("PASS two SFTP source read failures, retry", retry)
 
 
 async def main():
@@ -399,7 +399,12 @@ async def main():
         client_file.chmod(0o600)
         gesture = os.getenv("MOUNTLY_GESTURE_EXTRA") if os.getenv("MOUNTLY_FINDER_ROUNDTRIP") == "gestures" else None
         sftp_server = FaultServer
-        if gesture in ("source-outage", "source-resume"):
+        warnings = os.getenv("MOUNTLY_MOUNTED_WARNINGS") == "1"
+        if warnings:
+            sftp_server = InterruptedMoveServer
+            warning_dir = Path(tempfile.mkdtemp(prefix="mountly-warning-", dir=base))
+            sftp_server.ready = warning_dir / "restored"
+        elif gesture in ("source-outage", "source-resume"):
             sftp_server = InterruptedMoveServer
             sftp_server.ready = base / "source-restored"
         ssh = await asyncssh.create_server(
@@ -857,6 +862,23 @@ async def main():
             MOUNTLY_TEST_KEY=str(client_file),
             MOUNTLY_TEST_HOSTS=str(known),
         )
+        if warnings:
+            from finder_roundtrip import observed_disk, put_disk
+            data = bytes(range(1, 256)) * 32768
+            source = {"CutLocal.bin": b"Mac" + data, "CutRemote.bin": b"S3" + data[::-1]}
+            put_disk(root / "Finder-SFTP", source)
+            env.update(MOUNTLY_WARNING_PORT=str(ssh.get_port()), MOUNTLY_WARNING_FOLDER=str(warning_dir))
+            await asyncio.to_thread(
+                subprocess.run, ["scripts/smoke.sh", env.get("MOUNTLY_LANG", "pt-BR")],
+                env=env, check=True)
+            sftp_server.verify(True)
+            if dict(observed_disk(root / "Finder-SFTP")) != source:
+                raise RuntimeError("Wrong SFTP files after retry")
+            if dict(observed_disk(warning_dir)) != {**source, "restored": b""}:
+                raise RuntimeError("Incomplete copy or extra files after retry")
+            print("PASS SFTP originals and local copies after menu recovery",
+                  sum(map(len, source.values())), "bytes")
+            return
         if os.getenv("MOUNTLY_CLASS_TEST") == "1":
             from botocore.exceptions import ClientError
             try:

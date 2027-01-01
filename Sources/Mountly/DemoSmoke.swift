@@ -151,7 +151,8 @@
           for _ in 0..<60 where model.readIssues[id] == nil {
             try await Task.sleep(for: .milliseconds(15))
           }
-          guard let issue = model.readIssues[id], issue.filename == paths[0], issue.attributes,
+          guard let issue = model.readIssues[id]?.first, issue.filename == paths[0],
+            issue.attributes,
             model.menuNeedsAttention, issue.id == meter.interruption?.id,
             try await model.finderState(id, bridge: bridge, paths: paths) == [.failure, .none]
           else { throw Failure("Missing Finder or menu attribute warning") }
@@ -171,7 +172,7 @@
             try await Task.sleep(for: .milliseconds(15))
           }
           let panel = Panel(model: model)
-          guard let second = model.readIssues[ids[0]],
+          guard let second = model.readIssues[ids[0]]?.first,
             panel.warningProfiles(startingWith: id).map(\.id) == [id, ids[0]],
             panel.warningProfiles(startingWith: ids[0]).map(\.id) == [ids[0], id]
           else { throw Failure("The selected volume should appear first") }
@@ -179,7 +180,7 @@
           for _ in 0..<60 where model.readIssues[id] != nil {
             try await Task.sleep(for: .milliseconds(15))
           }
-          guard model.menuNeedsAttention, model.readIssues[ids[0]]?.id == second.id else {
+          guard model.menuNeedsAttention, model.readIssues[ids[0]]?.first?.id == second.id else {
             throw Failure("Dismissing one warning also dismissed another")
           }
           other.dismiss(second.id)

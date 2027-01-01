@@ -182,19 +182,23 @@ struct Summary: Identifiable, Codable, Equatable, Sendable {
   }
   private(set) var uploads: [UUID: [UUID: UploadProgress]] = [:]
   private(set) var bridges: [UUID: Bridge] = [:]
-  @Published private(set) var readIssues = [UUID: ReadActivity.Interruption]()
+  @Published private(set) var readIssues = [UUID: [ReadActivity.Interruption]]()
   private var readObservers = [UUID: AnyCancellable]()
 
   // Most reads are speculative or invisible to the user. Only a failure
   // or its dismissal should update the menu bar, never normal progress.
   private func observeReadIssues(_ id: UUID, bridge: Bridge) {
     let events = bridge.storage.readActivity.warningEvents()
-    if let current = bridge.storage.readActivity.interruption { readIssues[id] = current }
+    let initial = bridge.storage.readActivity.interruptions
+    if !initial.isEmpty { readIssues[id] = initial }
     let watcher = Task { @MainActor [weak self, weak bridge] in
       for await _ in events {
         guard !Task.isCancelled, let self, let bridge, self.bridges[id] === bridge else { return }
-        let current = bridge.storage.readActivity.interruption
-        if self.readIssues[id]?.id != current?.id { self.readIssues[id] = current }
+        let current = bridge.storage.readActivity.interruptions
+        let displayed = self.readIssues[id] ?? []
+        if !current.elementsEqual(displayed, by: { $0.id == $1.id }) {
+          self.readIssues[id] = current.isEmpty ? nil : current
+        }
       }
     }
     readObservers[id] = AnyCancellable { watcher.cancel() }

@@ -29,14 +29,14 @@ extension Manager {
       for job in uploads.values { states[job.path] = .transfer }
     }
     let drafts = bridge.edits?.drafts.review.paths ?? [:]
-    let failure = bridge.storage.readActivity.interruption
+    let failures = bridge.storage.readActivity.interruptions
     for path in paths {
       states[path] = known[path]
       let visible = bridge.draftKey(path)
       if let i = drafts.index(forKey: visible), drafts[i].key.utf8.elementsEqual(visible.utf8) {
         states[path] = .pending
       }
-      if failure?.matches(path) == true { states[path] = .failure }
+      if ReadActivity.Interruption.contains(path, in: failures) { states[path] = .failure }
     }
     if let report = reports[id] {
       let wanted = Set(paths)
