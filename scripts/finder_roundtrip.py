@@ -954,6 +954,33 @@ def check_gesture_versions(store, name, revisions, deleted=0):
     check(Counter(prior) == Counter(revisions), f"Lost or unexpected history of {name}")
 
 
+def gesture_browse(target, root, store, env):
+    local = {}
+    seeds = {}
+    block = bytes(range(256)) * 4096
+    for kind in ("S3", "SFTP"):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zip_file:
+            zip_file.writestr("Data.dat", block * 2)
+        name = f"Read-{kind}.bin"
+        payload = kind.encode() + block * 8
+        seed = {f"Controle-{kind}.txt": kind.encode(), name: payload,
+                f"Data-{kind}.dat": block * 4,
+                f"Archive-{kind}.zip": archive.getvalue(),
+                f"Preview-{kind}.txt": ("Mountly " + kind + " teste de leitura.\n").encode() * 2048}
+        put_server(root, store, kind, seed)
+        seeds[kind] = seed
+        local[name] = payload
+    print("BROWSE time_ms protocol phase LIST HEAD GET downloaded failures bridge_requests", flush=True)
+    launch_gestures(target, env,
+                    "On both read-only volumes, open the folder, select Preview, use Quick Look, "
+                    "then copy only the Read file to the local Volumes folder.")
+    for kind, seed in seeds.items():
+        verify(kind, observed_server(root, store, kind), seed)
+    verify_gesture_local(target / "Volumes", local)
+    print("PASS Finder folder traffic, both read-only sources and both local copies")
+
+
 def gesture_source_outage(target, root, store, env):
     local = target / "Volumes"
     block = bytes(range(1, 256)) * 32768
@@ -1056,6 +1083,8 @@ def run_gestures(target, root, store, env):
     extra = env.get("MOUNTLY_GESTURE_EXTRA", "")
     local = target / "Volumes"
     local.mkdir(mode=0o700)
+    if extra == "browse":
+        return gesture_browse(target, root, store, env)
     if extra in ("source-outage", "source-resume"):
         return gesture_source_outage(target, root, store, env)
     if extra == "move-errors":

@@ -1,4 +1,4 @@
-# Mountly 1.0.0-rc.33
+# Mountly 1.0.0-rc.34
 
 ## Validação entre macOS e Linux
 
@@ -8,7 +8,17 @@
 
 Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-existing` retornaram sucesso e sobrescreveram uma criação concorrente confirmada pelo Linux. O ensaio do FTPS registrou respostas de sucesso do servidor com transferências incompletas. O rclone recusou dois desses envios em 12 tentativas na rodada com os seis protocolos. A frequência variou entre as rodadas. Isso reforça a importância da conferência de conteúdo. A causa das interrupções entre esses dois programas continua indeterminada.
 
-## RC33 · Em desenvolvimento
+## RC34 · Em desenvolvimento
+
+### Compilação 308
+
+**[M317 · O que o Finder lê ao abrir uma pasta](BUILD.md#atalhos-em-uma-janela-do-finder).** Cada volume de rede continha dois textos, um ZIP de 2 MiB, dados de 4 MiB e um binário de 8 MiB. Sem janela, listar não gerou nenhum GET de conteúdo. Ao copiar o binário, o macOS pediu um corpo completo. Em algumas rodadas também pediu intervalos de 1 MiB. As leituras desses intervalos podem compartilhar a transferência principal ou chegar depois dela.
+
+Com a janela do Finder, em uma rodada instrumentada, a ponte recebeu cinco pedidos completos e três retomadas até o fim do arquivo em cada volume antes da seleção. O S3 transferiu 29.419.754 bytes de conteúdo e o SFTP, 29.423.856 bytes. As retomadas do ZIP, dos dados e do binário exigiram nova conferência do arquivo inteiro. Abrir a prévia do texto e usar ⌘C não acrescentou leituras de conteúdo. O ⌘V pediu outra retomada do binário. O ensaio conferiu os dez arquivos remotos e as duas cópias locais após ejetar.
+
+O custo depende do tipo de arquivo, da atividade do sistema e do modo de exibição. Em outra rodada o SFTP trouxe o ZIP uma vez a mais. O laboratório separa consultas à ponte de transferências remotas e não atribui as consultas a um processo específico do sistema. A instrumentação de pedidos é exclusiva de depuração.
+
+## RC33 · Em validação
 
 ### Compilação 307
 

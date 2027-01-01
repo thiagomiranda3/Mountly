@@ -56,13 +56,16 @@
       }
     }
 
-    func waitForGestures(_ points: [URL], peer: (() throws -> Void)? = nil) async throws {
+    func waitForGestures(
+      _ points: [URL], observe: (() throws -> Void)? = nil, peer: (() throws -> Void)? = nil
+    ) async throws {
       let names = points.map(\.lastPathComponent)
       try Data(names.joined(separator: "\n").utf8).write(
         to: root.appending(path: "ready"), options: .atomic)
       let deadline = ContinuousClock.now.advanced(by: .seconds(900))
       var requested = false
       while !FileManager.default.fileExists(atPath: root.appending(path: "finish").path) {
+        try observe?()
         if !requested, let peer,
           FileManager.default.fileExists(atPath: root.appending(path: "peer-request").path)
         {
@@ -122,6 +125,12 @@
       var ssh = try profile(.sftp, hidden: control, writable: true)
       bucket.name = "S3-" + bucket.id.uuidString.prefix(8)
       ssh.name = "SFTP-" + ssh.id.uuidString.prefix(8)
+      if options["MOUNTLY_GESTURE_EXTRA"] == "browse" {
+        bucket.readOnly = true
+        ssh.readOnly = true
+        try await browseGestures(bucket, ssh, control: control)
+        return
+      }
       if options["MOUNTLY_GESTURE_EXTRA"] == "outbound" {
         // Exercise both normal policies on disposable profiles. S3 keeps
         // a recoverable original. SFTP must explicitly allow deletion.

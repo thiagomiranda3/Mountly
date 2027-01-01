@@ -2569,7 +2569,7 @@ As contas FTP e FTPS são descartáveis e o ensaio força deliberadamente uma vi
 O caso `gestures` usa arquivos sintéticos, S3 com histórico no MinIO e SFTP local. A validação de versão usa `MOUNTLY_GESTURE_CONTROL=1`. Nesse modo, `FileManager` opera com montagens ocultas e deixa a área de transferência e as janelas do usuário intactas. Com `MOUNTLY_GESTURE_BUSY=1`, o teste mantém um arquivo aberto, exige a recusa da ejeção e lê os mesmos bytes antes de fechar o arquivo e tentar de novo.
 
 ```sh
-for caso in selection duplicate conflicts same-folder outbound retry move-errors source-outage source-resume; do
+for caso in selection duplicate conflicts same-folder outbound retry move-errors source-outage source-resume browse; do
   MOUNTLY_MINIO="$PWD/.build/tools/minio" MOUNTLY_FINDER_ROUNDTRIP=gestures \
     MOUNTLY_FINDER_GUARD=1 MOUNTLY_GESTURE_EXTRA="$caso" \
     MOUNTLY_GESTURE_CONTROL=1 MOUNTLY_GESTURE_BUSY=1 \
@@ -2589,6 +2589,7 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 
 | Valor de `MOUNTLY_GESTURE_EXTRA` | Ações no Finder |
 | --- | --- |
+| `browse` | Abra o SFTP, selecione o texto `Preview-SFTP.txt` e use a barra de espaço para abri-lo e fechá-lo na Visualização Rápida. Copie apenas `Read-SFTP.bin` para a pasta local `Volumes`. Repita no S3 com os arquivos de mesmo prefixo. Deixe alguns segundos entre as ações e anote os horários para comparar com o relatório. |
 | `selection` | Selecione os três itens de `Origem` com ⌘A. Cole em `Entrada` no S3. Copie tudo dessa pasta para `Entrada` no SFTP. Copie a seleção do SFTP para `Volta`. Confira o documento vazio e a pasta vazia aninhada. |
 | `duplicate` | Copie `São + 50% #1.bin` para o S3, do S3 para o SFTP e do SFTP para `Volta`. No SFTP, duplique com ⌘D e renomeie a duplicata para `Revisado.bin`. |
 | `conflicts` | Copie o `Contrato.txt` local para cada pasta do S3. Interrompa em `Cancelar`, escolha **Manter Ambos** em `Ambos` e **Substituir** em `Substituir`. Copie `Mover.txt` local e use ⌥⌘V na raiz do S3. |
@@ -2599,6 +2600,10 @@ Aguarde a criação de `ready` no caminho informado. Ele contém os nomes dos vo
 | `move-errors` | Use ⌘C e ⌥⌘V para mover `Guard.bin` do SFTP para a pasta local `Volumes`, `Late.bin` dessa pasta para o S3 e `Cross.bin` do SFTP para o S3. Feche os avisos sem tentar de novo. O SFTP protege os originais. Outro cliente grava no S3 durante os dois envios. Ao final, o laboratório confere o histórico, os dois originais remotos, a cópia de `Guard.bin` no Mac e os arquivos exportados do diário após a ejeção. Se o Mac conservar `Late.bin`, confere também os bytes dessa origem. |
 | `retry` | O ensaio interrompe um processo antes do primeiro byte de `Before.bin` e depois de 131.073 bytes de `Prefix.bin` e `Peer.bin`. Cole `Before.bin` no S3 e interrompa. Cole outra vez e escolha **Manter Ambos**. Cole `Prefix.bin` e escolha **Substituir**. Para `Peer.bin`, siga a etapa abaixo antes de responder. |
 | vazio | Faça o percurso do arquivo único, sem duplicar. |
+
+Em `browse`, as linhas `BROWSE` trazem o horário Unix em milissegundos, protocolo, etapa, consultas LIST, HEAD e GET, bytes recebidos, falhas e pedidos à ponte. São contadores acumulados. Os bytes incluem a listagem. Cada linha `FINDER_READ` indica uma leitura de conteúdo solicitada à ponte, com o tamanho e o intervalo em bytes. O fim do intervalo é exclusivo. Os pedidos à ponte e ao servidor podem ter quantidades diferentes.
+
+O controle sem janela exige zero GET ao listar e um único pedido completo do binário à ponte em cada volume. O macOS pode pedir blocos de 1 MiB em paralelo. Os dois destinos e todos os originais são comparados byte a byte depois da ejeção. A medição existe só no laboratório de depuração.
 
 Nos dois casos de interrupção da origem, só a conta SFTP descartável permite a exclusão. O laboratório corta leituras de `CutLocal.bin` a partir de 1.048.576 bytes e de `CutRemote.bin` a partir de 8.000.000 bytes. Cada linha `CUT SFTP` registra arquivo, posição e instante do primeiro corte daquela conexão. O Finder pode iniciar consultas antes de ⌥⌘V. Diferencie as tentativas pelo horário. O controle oculto dispensa as ações manuais.
 

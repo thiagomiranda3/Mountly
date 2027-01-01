@@ -110,6 +110,10 @@ package final class Bridge: @unchecked Sendable {
   private let writes: FinderWrites
   private let versions: FinderVersions?
   private let nativeReads = NativeReadDelivery()
+  #if DEBUG
+    // Payload sizes only. No URLs, paths, credentials or validators.
+    let onFinderRead = Mutex<(@Sendable (Int64, Range<Int64>, Bool) -> Void)?>(nil)
+  #endif
   package init(
     _ storage: Storage, image: LocalImage? = nil, edits: EditSession? = nil,
     journalRoot: URL = Journal.root,
@@ -460,6 +464,9 @@ package final class Bridge: @unchecked Sendable {
           if activeRead == nil { activeRead = (path, token, false) }
           // Demo's virtual 100 GiB of zeros have no upstream dependency.
           if tracked {
+            #if DEBUG
+              onFinderRead.withLock { $0 }?(e.size, range, requested != nil)
+            #endif
             try await nativeReads.send(
               io, storage: storage, path: path, entry: e, range: range,
               session: token, status: status, fields: fields, ticket: ticket, receipt: &receipt,
