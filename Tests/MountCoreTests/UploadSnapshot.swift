@@ -257,13 +257,16 @@ func unlinkedUploadLimitedSpace() async throws {
   let digest = try #require(snapshots.first?.digest)
   snapshots.removeAll()
   for cancel in [false, true] {
+    let writes = Mutex(0)
     let attempt = Task.detached {
       let name = test.appendingPathComponent(UUID().uuidString).path
       let fd = Darwin.open(name, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
       try #require(fd >= 0)
       defer { close(fd) }
       try #require(unlink(name) == 0)
+      // A local capacity recheck may only precede the first write.
       try StagingSpace.copy(fd, bytes: Int64(length)) {
+        writes.withLock { $0 += 1 }
         let written = marker.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
         try #require(written == marker.count)
         if cancel {
@@ -279,9 +282,21 @@ func unlinkedUploadLimitedSpace() async throws {
     } catch is CancellationError where cancel {
     } catch let error as POSIXError where !cancel && error.code == .EIO {
     }
+    #expect(writes.withLock { $0 } == 1)
     let retry = try UploadSnapshot(source, directory: test)
     #expect(retry.digest == digest)
   }
+  do {
+    let path = test.appendingPathComponent(UUID().uuidString).path
+    let fd = Darwin.open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    try #require(fd >= 0)
+    defer { close(fd) }
+    try #require(unlink(path) == 0)
+    try StagingSpace.copy(fd, bytes: Int64(free)) {
+      Issue.record("Started a copy without room for the safety margin")
+    }
+    Issue.record("Admitted an oversized temporary copy")
+  } catch let error as Failure where error.status == 507 {}
   print("PASS reserved space reusable after completion, cancellation and write failure")
   #expect(try fm.contentsOfDirectory(atPath: test.path).isEmpty)
   try file.seek(toOffset: 0)

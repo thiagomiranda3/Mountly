@@ -51,7 +51,19 @@ enum StagingSpace {
     guard bytes >= 0, fstat(fd, &info) == 0, info.st_size == 0, info.st_nlink == 0,
       info.st_mode & S_IFMT == S_IFREG
     else { throw full }
-    let grant = try reserve(fd, minimum: bytes)
+    let grant: Reservation
+    if let space = try admit(fd, minimum: bytes) {
+      grant = space
+    } else {
+      // Closing an unlinked APFS snapshot can precede the update to
+      // f_bavail. Give this local copy one more admission check, off the
+      // main thread and outside the ledger lock. No allocation, write or
+      // transfer may have started on this descriptor yet.
+      guard !Thread.isMainThread, localAPFS(fd) else { throw full }
+      try Task.checkCancellation()
+      usleep(2_000)
+      grant = try reserve(fd, minimum: bytes)
+    }
     defer { withExtendedLifetime(grant) {} }
     try Task.checkCancellation()
     try transfer()
@@ -87,12 +99,24 @@ enum StagingSpace {
   static func reserve(
     _ fd: Int32, minimum: Int64, preferred: Int64 = 0, companion: Int64 = 0, keepingFree: Int64 = 0
   ) throws -> Reservation {
+    guard
+      let grant = try admit(
+        fd, minimum: minimum, preferred: preferred, companion: companion, keepingFree: keepingFree)
+    else { throw full }
+    return grant
+  }
+
+  // Only a shortage observed *before* preallocation can return nil.
+  // A failed F_PREALLOCATE can have side effects. Never retry it.
+  private static func admit(
+    _ fd: Int32, minimum: Int64, preferred: Int64 = 0, companion: Int64 = 0, keepingFree: Int64 = 0
+  ) throws -> Reservation? {
     var info = stat()
     guard minimum >= 0, companion >= 0, keepingFree >= 0, fstat(fd, &info) == 0,
       info.st_mode & S_IFMT == S_IFREG
     else { throw full }
     let device = info.st_dev
-    let (bytes, debit) = try pending.withLock { ledger -> (Int64, UInt64) in
+    let space = try pending.withLock { ledger -> (Int64, UInt64)? in
       try Task.checkCancellation()
       let before = try available(fd)
       let held = ledger[device] ?? 0
@@ -100,7 +124,7 @@ enum StagingSpace {
       let floor = UInt64(max(0, keepingFree - Int64(margin)))
       guard held <= before, extra <= before - held, floor <= before - held - extra,
         UInt64(minimum) <= before - held - extra - floor
-      else { throw full }
+      else { return nil }
       let room = before - held - extra - floor
       let bytes = min(max(preferred, minimum), Int64(clamping: room))
       let amount = UInt64(bytes)
@@ -127,6 +151,7 @@ enum StagingSpace {
       ledger[device] = held + amount + extra
       return (bytes, amount + extra)
     }
+    guard let (bytes, debit) = space else { return nil }
     return Reservation(capacity: bytes, device: device, debit: debit)
   }
 }

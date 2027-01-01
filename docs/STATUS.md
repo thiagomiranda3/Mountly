@@ -10,6 +10,14 @@ Em separado, no WebDAV do rclone 1.76.1, os modos `--immutable` e `--ignore-exis
 
 ## RC25 · Em desenvolvimento
 
+### Compilação 279
+
+**[M311 · Espaço após fechar uma cópia temporária](BUILD.md#recepção-de-um-documento-com-pouco-espaço).** No disco APFS de 192 MiB, o teste anterior recebeu uma recusa de espaço em 2 de 12 repetições. Em 11 de 32 consultas separadas, a primeira contagem de espaço livre ainda incluía a cópia fechada. Uma nova consulta após até 1,4 ms já mostrou a liberação dos blocos naquela medição.
+
+O Mountly permite uma segunda consulta antes de reservar os blocos de uma cópia temporária sem nome. Em caso de insuficiência, a espera de 2 ms ocorre fora da interface e do bloqueio de reservas. A margem de 64 MiB continua valendo. Uma transferência já iniciada nunca é repetida por essa verificação. As 24 repetições seguintes passaram.
+
+O ensaio de conexões locais agora separa o cliente de teste das outras tarefas Swift. Com o executor cooperativo ocupado, as oito requisições em duas conexões terminaram antes da liberação do executor. O prazo de inatividade do servidor continua em cinco segundos.
+
 ### Compilação 278
 
 **[M310 · Pacotes com anexos](RECOVERY.md#pacote-com-anexos).** No ensaio inicial, 10 das 12 substituições de pacotes RTFD deixaram o original sob um nome temporário `.sb-…`. O texto e o anexo continuavam lá, mas o caminho original tinha sumido. Agora o Mountly impede esse deslocamento e recusa a criação de um pacote na pasta temporária de salvamento antes de aceitar o primeiro anexo.
